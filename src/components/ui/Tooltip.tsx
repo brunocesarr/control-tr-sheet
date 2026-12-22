@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useId, useState, type ReactNode } from 'react';
 
 import { springSnap } from '@/helpers/motion';
@@ -41,7 +42,7 @@ export default function Tooltip({ label, enabled = true, side = 'right', childre
 
       <AnimatePresence>
         {open && (
-          <motion.span
+          <m.span
             id={id}
             role="tooltip"
             initial={{ opacity: 0, scale: 0.92, x: side === 'right' ? -4 : 0 }}
@@ -50,7 +51,7 @@ export default function Tooltip({ label, enabled = true, side = 'right', childre
             transition={springSnap}
             className={`pointer-events-none absolute z-50 rounded-md bg-slate-800 px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg ring-1 ring-white/10 ${position}`}>
             {label}
-          </motion.span>
+          </m.span>
         )}
       </AnimatePresence>
     </span>

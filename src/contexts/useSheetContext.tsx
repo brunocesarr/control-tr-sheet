@@ -41,6 +41,7 @@ export type StatusFilter = 'all' | 'done' | 'pending' | 'invalid-document';
 export { PAGE_SIZE_OPTIONS, DEFAULT_PAGE_SIZE };
 
 export interface SheetFilter {
+  /** The keyword the current results were computed for (deferred). */
   keyword: string;
   status: StatusFilter;
   pageSize: number;
@@ -61,8 +62,12 @@ export const SHEET_QUERY_KEY = ['manager-sheet'] as const;
 export interface SheetContextValue {
   isLoading: boolean;
   isFetching: boolean;
+  /** Any write in flight (single row, observations or bulk). */
   isMutating: boolean;
-  isFiltering: boolean;
+  /** A bulk write is in flight: every row is about to change. */
+  isBulkMutating: boolean;
+  /** STATUS cell refs with a single-row write (status or observations) in flight. */
+  pendingRanges: ReadonlySet<string>;
   error: Error | null;
   /** Epoch ms of the last successful fetch. */
   dataUpdatedAt: number;
@@ -72,7 +77,10 @@ export interface SheetContextValue {
   stats: SheetStats;
 
   filter: SheetFilter;
-  setFilter: (filter: SheetFilter) => void;
+  /** True while results still reflect an older keyword than the one typed. */
+  isFiltering: boolean;
+  setStatusFilter: (status: StatusFilter) => void;
+  setPageSize: (pageSize: number) => void;
   resetFilter: () => void;
   hasActiveFilter: boolean;
 
@@ -107,6 +115,25 @@ export interface SheetContextValue {
 
 export const SheetContext = createContext<SheetContextValue>({} as SheetContextValue);
 
+/**
+ * The text exactly as typed, updated on every keystroke.
+ *
+ * Kept out of SheetContext on purpose: only the search input needs it at
+ * keystroke speed. Everything else reads `filter.keyword`, the deferred copy,
+ * so the table, cards and stats do not re-render on each key press. Before the
+ * split, `filter` changed identity on every keystroke and re-rendered every
+ * consumer urgently, even though useDeferredValue kept the rows unchanged.
+ */
+export interface SheetSearchValue {
+  keyword: string;
+  setKeyword: (keyword: string) => void;
+}
+
+export const SheetSearchContext = createContext<SheetSearchValue>({
+  keyword: '',
+  setKeyword: () => {},
+});
+
 export default function SheetProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
@@ -117,26 +144,50 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
   const [selectedRanges, setSelectedRanges] = useState<ReadonlySet<string>>(() => new Set());
 
+  const [pendingRanges, setPendingRanges] = useState<ReadonlySet<string>>(() => new Set());
+
+  const markPending = useCallback((cellRange: string, pending: boolean) => {
+    setPendingRanges((current) => {
+      const next = new Set(current);
+      if (pending) next.add(cellRange);
+      else next.delete(cellRange);
+      return next;
+    });
+  }, []);
+
   /**
-   * Keystrokes stay responsive while React de-prioritises re-filtering. This
-   * replaced a setTimeout debounce, so there is no fixed delay to wait out.
+   * Re-filtering runs at low priority on the deferred keyword, so typing stays
+   * responsive. See SheetSearchContext for why the raw keyword lives apart.
    */
   const deferredKeyword = useDeferredValue(keyword);
   const isFiltering = keyword !== deferredKeyword;
 
   const filter = useMemo<SheetFilter>(
-    () => ({ keyword, status, pageSize }),
-    [keyword, status, pageSize]
+    () => ({ keyword: deferredKeyword, status, pageSize }),
+    [deferredKeyword, status, pageSize]
   );
 
-  const setFilter = useCallback(
-    (next: SheetFilter) => {
-      setKeyword(next.keyword);
-      setStatus(next.status);
-      if (next.pageSize !== pageSize) setPageSize(next.pageSize);
+  const updateKeyword = useCallback((next: string) => {
+    setKeyword(next);
+    setRequestedPage(1);
+  }, []);
+
+  const setStatusFilter = useCallback((next: StatusFilter) => {
+    setStatus(next);
+    setRequestedPage(1);
+  }, []);
+
+  const changePageSize = useCallback(
+    (next: number) => {
+      setPageSize(next);
       setRequestedPage(1);
     },
-    [pageSize, setPageSize]
+    [setPageSize]
+  );
+
+  const searchValue = useMemo<SheetSearchValue>(
+    () => ({ keyword, setKeyword: updateKeyword }),
+    [keyword, updateKeyword]
   );
 
   const resetFilter = useCallback(() => {
@@ -159,6 +210,27 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     refetchOnWindowFocus: false,
     retry: 1,
   });
+
+  /**
+   * Normalised search fields, built once per fetch instead of five
+   * normalize('NFD') passes per row on every keystroke. Name, property and
+   * observations are joined with a newline, which a typed needle never
+   * contains, so a match can never span two fields.
+   */
+  const searchIndex = useMemo(
+    () =>
+      data.map((row) => ({
+        row,
+        text: [
+          normaliseText(row.name),
+          normaliseText(row.imovelRural),
+          normaliseText(row.observations),
+        ].join('\n'),
+        document: normaliseDocument(row.cpf),
+        cib: onlyAlphanumeric(row.cib).toLowerCase(),
+      })),
+    [data]
+  );
 
   /** Computed over the FULL dataset — stats must not shift when filtering. */
   const stats = useMemo<SheetStats>(() => {
@@ -189,25 +261,25 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
      */
     const needleDocument = normaliseDocument(deferredKeyword);
 
-    const matching = data.filter((value) => {
-      if (status === 'done' && !value.hasDone) return false;
-      if (status === 'pending' && value.hasDone) return false;
-      if (status === 'invalid-document' && value.isDocumentValid) return false;
-      if (!needle) return true;
+    const matching: SheetRowData[] = [];
+    for (const entry of searchIndex) {
+      const { row } = entry;
+      if (status === 'done' && !row.hasDone) continue;
+      if (status === 'pending' && row.hasDone) continue;
+      if (status === 'invalid-document' && row.isDocumentValid) continue;
 
-      const matchesName = normaliseText(value.name).includes(needle);
-      const matchesDocument =
-        needleDocument.length > 0 && normaliseDocument(value.cpf).includes(needleDocument);
-      const matchesCib =
-        needleAlnum.length > 0 && onlyAlphanumeric(value.cib).toLowerCase().includes(needleAlnum);
-      const matchesProperty = normaliseText(value.imovelRural).includes(needle);
-      const matchesObservations = normaliseText(value.observations).includes(needle);
-
-      return matchesName || matchesDocument || matchesCib || matchesProperty || matchesObservations;
-    });
+      if (
+        !needle ||
+        entry.text.includes(needle) ||
+        (needleDocument.length > 0 && entry.document.includes(needleDocument)) ||
+        (needleAlnum.length > 0 && entry.cib.includes(needleAlnum))
+      ) {
+        matching.push(row);
+      }
+    }
 
     return sortRows(matching, sort);
-  }, [data, deferredKeyword, status, sort]);
+  }, [searchIndex, deferredKeyword, status, sort]);
 
   // ── Sort & Pagination ───────────────────────────────────────────────────
   const totalPages = Math.max(1, Math.ceil(filteredValues.length / pageSize));
@@ -254,30 +326,46 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   const clearSelection = useCallback(() => setSelectedRanges(new Set()), []);
 
   // ── Mutations ───────────────────────────────────────────────────────────
+  /** Rewrites one cached row in place. */
+  const patchRow = useCallback(
+    (cellRange: string, patch: Partial<SheetRowData>) => {
+      queryClient.setQueryData<SheetRowData[]>(SHEET_QUERY_KEY, (current = []) =>
+        current.map((item) => (item.cellRange === cellRange ? { ...item, ...patch } : item))
+      );
+    },
+    [queryClient]
+  );
+
   // Destructured because the useMutation object is a new reference each render
   // (@tanstack/query/no-unstable-deps); mutateAsync and isPending are stable.
   const { mutateAsync: toggleStatus, isPending: isTogglePending } = useMutation({
     mutationFn: ({ row, hasDone }: { row: SheetRowData; hasDone: boolean }) =>
       setRowStatus(row, hasDone),
     onMutate: async ({ row, hasDone }) => {
+      markPending(row.cellRange, true);
       await queryClient.cancelQueries({ queryKey: SHEET_QUERY_KEY });
-      const previous = queryClient.getQueryData<SheetRowData[]>(SHEET_QUERY_KEY);
-
-      queryClient.setQueryData<SheetRowData[]>(SHEET_QUERY_KEY, (current = []) =>
-        current.map((item) =>
-          item.cellRange === row.cellRange
-            ? { ...item, hasDone, status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE' }
-            : item
-        )
-      );
-
-      return { previous };
+      patchRow(row.cellRange, { hasDone, status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE' });
     },
-    onError: (mutationError, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(SHEET_QUERY_KEY, context.previous);
+    /**
+     * Rolls back only this row. Restoring a whole-list snapshot (as before)
+     * would also undo other rows toggled while this request was in flight.
+     * The refetch then reconciles with whatever the sheet really holds.
+     */
+    onError: (mutationError, { row }) => {
+      patchRow(row.cellRange, {
+        hasDone: row.hasDone,
+        status: row.hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+      });
       toast.error((mutationError as Error).message || 'Não foi possível atualizar o status.');
+      void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY }),
+    /*
+     * No refetch on success. The optimistic row already equals what was
+     * written, and reloading the full sheet after every click cost three
+     * Google API calls per toggle against a 60 requests/minute quota. Fresh
+     * data still arrives via staleTime, the sync button and bulk updates.
+     */
+    onSettled: (_data, _error, { row }) => markPending(row.cellRange, false),
   });
 
   const { mutateAsync: bulkUpdate, isPending: isBulkPending } = useMutation({
@@ -311,30 +399,24 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     mutationFn: ({ row, observations }: { row: SheetRowData; observations: string }) =>
       setRowObservations(row.cellRange, observations),
     onMutate: async ({ row, observations }) => {
+      markPending(row.cellRange, true);
       await queryClient.cancelQueries({ queryKey: SHEET_QUERY_KEY });
-      const previous = queryClient.getQueryData<SheetRowData[]>(SHEET_QUERY_KEY);
 
       // Mirror the server's normalisation so the optimistic value matches what
       // will actually be stored — otherwise the row flickers on reconcile.
       const next = normaliseObservation(observations);
-
-      queryClient.setQueryData<SheetRowData[]>(SHEET_QUERY_KEY, (current = []) =>
-        current.map((item) =>
-          item.cellRange === row.cellRange
-            ? { ...item, observations: next === '' ? undefined : next }
-            : item
-        )
-      );
-
-      return { previous };
+      patchRow(row.cellRange, { observations: next === '' ? undefined : next });
     },
-    onSuccess: ({ observations }) => {
+    onSuccess: ({ observations }, { row }) => {
+      // Adopt exactly what the server stored; no full-sheet refetch needed.
+      patchRow(row.cellRange, { observations: observations === '' ? undefined : observations });
       toast.success(observations === '' ? 'Observação removida.' : 'Observação salva.');
     },
-    onError: (_mutationError, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(SHEET_QUERY_KEY, context.previous);
+    onError: (_mutationError, { row }) => {
+      patchRow(row.cellRange, { observations: row.observations });
+      void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY }),
+    onSettled: (_data, _error, { row }) => markPending(row.cellRange, false),
   });
 
   const updateStatus = useCallback(
@@ -380,6 +462,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       isLoading,
       isFetching,
       isMutating: isTogglePending || isBulkPending || isObservationPending,
+      isBulkMutating: isBulkPending,
+      pendingRanges,
       isFiltering,
       error: error ?? null,
       dataUpdatedAt,
@@ -387,7 +471,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       totalRows: data.length,
       stats,
       filter,
-      setFilter,
+      setStatusFilter,
+      setPageSize: changePageSize,
       resetFilter,
       hasActiveFilter,
       sort,
@@ -414,6 +499,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       isTogglePending,
       isBulkPending,
       isObservationPending,
+      pendingRanges,
       isFiltering,
       error,
       dataUpdatedAt,
@@ -421,7 +507,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       data.length,
       stats,
       filter,
-      setFilter,
+      setStatusFilter,
+      changePageSize,
       resetFilter,
       hasActiveFilter,
       sort,
@@ -444,5 +531,9 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <SheetContext.Provider value={value}>{children}</SheetContext.Provider>;
+  return (
+    <SheetSearchContext.Provider value={searchValue}>
+      <SheetContext.Provider value={value}>{children}</SheetContext.Provider>
+    </SheetSearchContext.Provider>
+  );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 
 import { springSnappy } from '@/configs/motion';
 
@@ -62,7 +62,7 @@ export default function Tabs<T extends string>({ tabs, active, onChange, scope }
               isActive ? 'text-white' : 'text-slate-700 hover:bg-slate-100'
             }`}>
             {isActive && (
-              <motion.span
+              <m.span
                 layoutId={`${scope}-tab-indicator`}
                 initial={false}
                 animate={{ backgroundColor: PILL_COLOR[tone] }}

@@ -23,7 +23,7 @@ const HIGHLIGHTS = [
  */
 export default function AuthShell({ eyebrow, title, subtitle, children, footer }: AuthShellProps) {
   return (
-    <div className="flex min-h-screen bg-white">
+    <div className="flex min-h-dvh bg-white">
       {/* ── Form panel ──────────────────────────────────────────────────── */}
       <div className="flex w-full flex-col lg:w-1/2">
         {/* Compact brand strip, mobile only */}
@@ -64,12 +64,21 @@ export default function AuthShell({ eyebrow, title, subtitle, children, footer }
 
       {/* ── Brand panel ─────────────────────────────────────────────────── */}
       <aside className="relative hidden w-1/2 overflow-hidden bg-slate-900 lg:block">
+        {/*
+          Decorative: 40% opacity under a dark gradient, desktop only.
+          - Source is 1600px / ~260 KB (was 6727px / 8.6 MB, which also made
+            the first on-demand optimisation slow).
+          - No `priority`: it is not the LCP element (the form is), and a
+            preload would download it on phones, where this panel is hidden.
+            Lazy loading skips it entirely while the panel is display:none.
+          - quality 50 is invisible at this opacity and halves the bytes.
+        */}
         <Image
           src="/img/login-img.jpg"
           alt=""
           fill
-          priority
-          sizes="50vw"
+          sizes="(min-width: 1024px) 50vw, 1px"
+          quality={50}
           className="object-cover opacity-40"
         />
         <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-slate-900/85 to-emerald-950/70" />

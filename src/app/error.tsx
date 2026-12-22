@@ -14,7 +14,7 @@ export default function AppError({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-900 px-6 text-center">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-900 px-6 text-center">
       <h1 id="error-title" className="text-2xl font-semibold text-white">
         Algo deu errado
       </h1>

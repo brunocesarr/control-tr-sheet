@@ -13,7 +13,7 @@ export default function GlobalError({
 }) {
   return (
     <Html lang="pt-br">
-      <Body className="flex min-h-screen items-center justify-center bg-slate-900 px-6">
+      <Body className="flex min-h-dvh items-center justify-center bg-slate-900 px-6">
         <div className="text-center">
           <h1 id="global-error-title" className="text-2xl font-semibold text-white">
             Erro inesperado

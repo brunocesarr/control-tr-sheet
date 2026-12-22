@@ -42,7 +42,22 @@ interface LoadedSheet {
   statusHeader: HeaderMatch;
 }
 
-async function loadWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
+/**
+ * ── Worksheet cache ─────────────────────────────────────────────────────────
+ * doc.loadInfo() fetches the metadata of the whole spreadsheet and used to run
+ * on EVERY request, before the header read and the actual read/write. Fluid
+ * Compute reuses function instances, so the worksheet handle is kept for a
+ * short while and that round trip is skipped on warm requests.
+ *
+ * Only the handle is cached. The header row is still re-read on every request
+ * (loadSheetWithHeaders), so inserting or moving a column in the sheet can
+ * never make a write land in the wrong column, which is the failure this file
+ * guards against everywhere else.
+ */
+const WORKSHEET_CACHE_TTL_MS = 5 * 60_000;
+let worksheetCache: { value: Promise<GoogleSpreadsheetWorksheet>; expiresAt: number } | null = null;
+
+async function fetchWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
   const doc = new GoogleSpreadsheet(serverEnv.googleSheetId, getSpreadSheetAccountAuth());
   await withRetry(() => doc.loadInfo());
 
@@ -54,6 +69,46 @@ async function loadWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
     );
   }
   return worksheet;
+}
+
+function loadWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
+  const now = Date.now();
+  if (worksheetCache && worksheetCache.expiresAt > now) return worksheetCache.value;
+
+  // Cache the promise, not the result, so concurrent cold requests share one
+  // loadInfo() call instead of each starting their own.
+  const value = fetchWorksheet();
+  worksheetCache = { value, expiresAt: now + WORKSHEET_CACHE_TTL_MS };
+  value.catch(() => invalidateWorksheetCache(value));
+  return value;
+}
+
+/** Drops the cached handle, e.g. after the tab was renamed or deleted. */
+function invalidateWorksheetCache(expected?: Promise<GoogleSpreadsheetWorksheet>): void {
+  if (!expected || worksheetCache?.value === expected) worksheetCache = null;
+}
+
+/** Any failure discards the handle, so a broken one never outlives one request. */
+async function withWorksheetRecovery<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    invalidateWorksheetCache();
+    throw error;
+  }
+}
+
+/**
+ * Writes run one at a time per instance. The cached worksheet keeps a single
+ * cell cache, and saveUpdatedCells() saves every dirty cell in it, so two
+ * interleaved writes could otherwise save, or fail on, each other's cells.
+ */
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+function serialiseWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(task, task);
+  writeQueue = run.catch(() => undefined);
+  return run;
 }
 
 async function loadSheetWithHeaders(): Promise<LoadedSheet> {
@@ -78,7 +133,11 @@ function resolveWriteFormat(currentValue: unknown): StatusWriteFormat {
 }
 
 /** Returns RawSheetRow[] — enrichment happens in the service layer. */
-export async function getSheet(): Promise<RawSheetRow[]> {
+export function getSheet(): Promise<RawSheetRow[]> {
+  return withWorksheetRecovery(readSheet);
+}
+
+async function readSheet(): Promise<RawSheetRow[]> {
   const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
   const rows = await withRetry(() => worksheet.getRows());
   const labels = serverEnv.sheetStatusLabels;
@@ -104,7 +163,11 @@ export async function getSheet(): Promise<RawSheetRow[]> {
   );
 }
 
-export async function updateStatus(cellRange: string, hasDone: boolean): Promise<void> {
+export function updateStatus(cellRange: string, hasDone: boolean): Promise<void> {
+  return serialiseWrite(() => withWorksheetRecovery(() => writeStatus(cellRange, hasDone)));
+}
+
+async function writeStatus(cellRange: string, hasDone: boolean): Promise<void> {
   const { worksheet, statusHeader } = await loadSheetWithHeaders();
 
   assertRangeTargetsStatusColumn(cellRange, statusHeader);
@@ -122,9 +185,12 @@ export async function updateStatus(cellRange: string, hasDone: boolean): Promise
  * Bulk write in a single saveUpdatedCells() call — one API round trip instead
  * of N, which matters against the 60 requests/minute quota.
  */
-export async function updateAllStatus(cellRanges: string[], hasDone: boolean): Promise<number> {
-  if (cellRanges.length === 0) return 0;
+export function updateAllStatus(cellRanges: string[], hasDone: boolean): Promise<number> {
+  if (cellRanges.length === 0) return Promise.resolve(0);
+  return serialiseWrite(() => withWorksheetRecovery(() => writeAllStatus(cellRanges, hasDone)));
+}
 
+async function writeAllStatus(cellRanges: string[], hasDone: boolean): Promise<number> {
   const { worksheet, statusHeader } = await loadSheetWithHeaders();
   cellRanges.forEach((range) => assertRangeTargetsStatusColumn(range, statusHeader));
 
@@ -175,7 +241,16 @@ function assertRangeTargetsStatusColumn(cellRange: string, statusHeader: HeaderM
  * Returns the resolved target and the stored value so the API can echo exactly
  * what landed in the sheet after normalisation.
  */
-export async function updateObservations(
+export function updateObservations(
+  statusCellRange: string,
+  observations: string
+): Promise<{ cellRange: string; observations: string }> {
+  return serialiseWrite(() =>
+    withWorksheetRecovery(() => writeObservations(statusCellRange, observations))
+  );
+}
+
+async function writeObservations(
   statusCellRange: string,
   observations: string
 ): Promise<{ cellRange: string; observations: string }> {

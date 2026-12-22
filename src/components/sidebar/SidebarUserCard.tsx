@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useState } from 'react';
 import { MdLogout, MdMoreHoriz, MdPerson, MdRefresh } from 'react-icons/md';
 import Link from 'next/link';
@@ -45,7 +46,7 @@ export default function SidebarUserCard({
               onClick={() => setMenuOpen(false)}
               className="fixed inset-0 z-10"
             />
-            <motion.div
+            <m.div
               variants={fadeScale}
               initial="hidden"
               animate="visible"
@@ -76,12 +77,12 @@ export default function SidebarUserCard({
                 className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-red-300 transition hover:bg-red-500/10">
                 <MdLogout aria-hidden /> Sair da conta
               </button>
-            </motion.div>
+            </m.div>
           </>
         )}
       </AnimatePresence>
 
-      <motion.button
+      <m.button
         type="button"
         onClick={() => setMenuOpen((current) => !current)}
         aria-expanded={menuOpen}
@@ -109,7 +110,7 @@ export default function SidebarUserCard({
             <MdMoreHoriz aria-hidden className="shrink-0 text-slate-400" />
           </>
         )}
-      </motion.button>
+      </m.button>
     </div>
   );
 }

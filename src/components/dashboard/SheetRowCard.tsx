@@ -22,7 +22,7 @@ interface SheetRowCardProps {
  * Mobile presentation of a row.
  *
  * The table needs min-w-[900px] for six columns, which forced horizontal
- * scrolling on phones. This renders below `md` instead.
+ * scrolling on phones and tablets. This renders below `lg` instead.
  */
 export default function SheetRowCard({
   row,
@@ -37,24 +37,40 @@ export default function SheetRowCard({
   const documentKey = `${row.cellRange}-document`;
 
   return (
+    // The 3px left stripe carries the status colour used by the summary
+    // (emerald = entregue, amber = pendente), so a scrolled list can be
+    // scanned for what is left without reading a single label.
     <article
-      className={`flex flex-col gap-3 border-b border-slate-100 p-4 transition-colors ${
+      className={`relative flex flex-col gap-3 border-b border-slate-100 py-4 pr-4 pl-5 transition-colors ${
         isSelected ? 'bg-emerald-50/60' : 'bg-white'
       }`}>
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 left-0 w-[3px] transition-colors ${
+          row.hasDone ? 'bg-emerald-500' : 'bg-amber-400'
+        }`}
+      />
+
       <div className="flex items-start gap-3">
-        <input
-          type="checkbox"
-          checked={isSelected}
-          onChange={onToggleSelect}
-          aria-label={`Selecionar ${row.name}`}
-          className="mt-1 size-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-        />
+        {/* The label pads the 20px box to a ~40px touch target. */}
+        <label className="-m-2.5 flex shrink-0 cursor-pointer p-2.5">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={onToggleSelect}
+            aria-label={`Selecionar ${row.name}`}
+            className="size-5 cursor-pointer accent-emerald-600 focus-ring"
+          />
+        </label>
 
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold text-slate-900">{row.name || '—'}</h3>
+          {/* Full width, up to two lines: nothing shares the name's row. */}
+          <h3 className="line-clamp-2 text-[15px] leading-snug font-semibold text-slate-900">
+            {row.name || '—'}
+          </h3>
 
           {/* flex-wrap: a masked CNPJ plus two badges overflows 360px viewports. */}
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <span className="font-mono text-xs text-slate-600">
               {row.cpf ? formatDocument(row.cpf) : '—'}
             </span>
@@ -81,8 +97,8 @@ export default function SheetRowCard({
               <button
                 type="button"
                 onClick={() => onCopy(row.cpf, documentKey)}
-                aria-label="Copiar documento"
-                className="rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+                aria-label={`Copiar documento de ${row.name}`}
+                className="-my-1 rounded-md p-2 text-slate-500 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-700">
                 {copiedKey === documentKey ? (
                   <MdCheck aria-hidden className="text-emerald-600" />
                 ) : (
@@ -91,6 +107,33 @@ export default function SheetRowCard({
               </button>
             )}
           </div>
+
+          {/* Secondary facts on one quiet line, labelled for screen readers. */}
+          <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <div className="flex min-w-0 gap-1">
+              <dt className="text-slate-400">CIB</dt>
+              <dd className="truncate text-slate-700">{row.cib || '—'}</dd>
+            </div>
+            <div className="flex min-w-0 gap-1">
+              <dt className="text-slate-400">Imóvel</dt>
+              <dd className="truncate text-slate-700">{row.imovelRural || '—'}</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+
+      {/* Footer: the two things you do from a phone, side by side at the
+          bottom of the card where the thumb already is. The observation
+          trigger is always rendered, so a note can be added from a phone. */}
+      <div className="flex items-center gap-3 pl-8">
+        <div className="min-w-0 flex-1">
+          <ObservationCell
+            observations={row.observations}
+            name={row.name}
+            disabled={isMutating}
+            onEdit={onEditObservations}
+            variant="card"
+          />
         </div>
 
         <StatusToggle
@@ -101,32 +144,6 @@ export default function SheetRowCard({
           onToggle={onToggleStatus}
         />
       </div>
-
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 pl-7 text-xs">
-        <div className="min-w-0">
-          <dt className="font-medium tracking-wide text-slate-400 uppercase">CIB</dt>
-          <dd className="truncate text-slate-700">{row.cib || '—'}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="font-medium tracking-wide text-slate-400 uppercase">Imóvel</dt>
-          <dd className="truncate text-slate-700">{row.imovelRural || '—'}</dd>
-        </div>
-
-        {/* Always rendered — previously hidden when empty, which meant a note
-            could never be added from a phone. */}
-        <div className="col-span-2 min-w-0">
-          <dt className="mb-1 font-medium tracking-wide text-slate-400 uppercase">Observações</dt>
-          <dd>
-            <ObservationCell
-              observations={row.observations}
-              name={row.name}
-              disabled={isMutating}
-              onEdit={onEditObservations}
-              variant="card"
-            />
-          </dd>
-        </div>
-      </dl>
     </article>
   );
 }

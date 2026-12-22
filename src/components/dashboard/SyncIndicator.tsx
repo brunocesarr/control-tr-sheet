@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useContext } from 'react';
 import { MdRefresh } from 'react-icons/md';
 
@@ -35,26 +35,28 @@ export default function SyncIndicator() {
     : `Atualizado ${formatRelativeTime(dataUpdatedAt, now)}`;
 
   return (
-    <motion.button
+    <m.button
       type="button"
       onClick={() => refetch()}
       disabled={isFetching}
       title={isStale ? 'Dados desatualizados — clique para sincronizar' : 'Atualizar agora'}
       whileHover={{ y: -1 }}
       whileTap={{ scale: 0.96 }}
-      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
+      // Light header: a quiet outlined pill. 40px tall on phones (icon only),
+      // 36px with the label from `sm`.
+      className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-xs font-medium focus-ring transition-colors disabled:opacity-60 sm:h-9 ${
         isStale
-          ? 'border-amber-400/30 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
-          : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
       }`}>
-      <motion.span
+      <m.span
         animate={isFetching ? { rotate: 360 } : { rotate: 0 }}
         transition={
           isFetching ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.2 }
         }
         className="flex">
         <MdRefresh aria-hidden className="text-base" />
-      </motion.span>
+      </m.span>
 
       {/* Label hides on phones; the status dot still communicates state. */}
       <span className="hidden sm:inline">{label}</span>
@@ -73,6 +75,6 @@ export default function SyncIndicator() {
       <span className="sr-only" role="status">
         {label}
       </span>
-    </motion.button>
+    </m.button>
   );
 }

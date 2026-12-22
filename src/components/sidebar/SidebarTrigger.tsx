@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { MdMenu } from 'react-icons/md';
 
 import { useSidebar } from '@/components/sidebar/SidebarProvider';
@@ -13,22 +13,22 @@ import { useSidebar } from '@/components/sidebar/SidebarProvider';
  * from Sidebar.tsx but never added its replacement here — leaving
  * setMobileOpen(true) with no call site and the drawer unreachable on phones.
  *
- * `sm:hidden` mirrors the rail's `hidden sm:flex`, so exactly one navigation
+ * `lg:hidden` mirrors the rail's `hidden lg:flex`, so exactly one navigation
  * affordance exists at every breakpoint.
  */
 export default function SidebarTrigger() {
   const { openMobile, mobileOpen } = useSidebar();
 
   return (
-    <motion.button
+    <m.button
       type="button"
       onClick={openMobile}
       aria-label="Abrir menu de navegação"
       aria-expanded={mobileOpen}
       aria-controls="sidebar-mobile-drawer"
       whileTap={{ scale: 0.92 }}
-      className="-ml-1 grid size-10 shrink-0 place-items-center rounded-xl text-slate-300 transition-colors hover:bg-white/10 hover:text-white sm:hidden">
+      className="-ml-2 grid size-10 shrink-0 place-items-center rounded-xl text-slate-600 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-900 lg:hidden">
       <MdMenu aria-hidden className="text-2xl" />
-    </motion.button>
+    </m.button>
   );
 }

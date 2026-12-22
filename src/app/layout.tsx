@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
-import { Suspense } from 'react';
 import { ToastContainer } from 'react-toastify';
 
-import Loader from '@/components/Loader';
 import AuthProvider from '@/contexts/useAuthContext';
 
 import './globals.css';
@@ -28,17 +26,21 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0f172a',
+  // White, to match the light page header (mobile browser chrome blends in).
+  themeColor: '#ffffff',
+  // Lets env(safe-area-inset-bottom) report the iPhone home indicator, which
+  // the selection bar pads around.
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <Html lang="pt-br" suppressHydrationWarning data-scroll-behavior="smooth">
       <Body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-        {/* AuthProvider reads useSearchParams, so it needs a Suspense boundary. */}
-        <Suspense fallback={<Loader />}>
-          <AuthProvider>{children}</AuthProvider>
-        </Suspense>
+        {/* No Suspense here on purpose: AuthProvider no longer reads
+            useSearchParams, so pages prerender with their real content
+            instead of a full-screen spinner. */}
+        <AuthProvider>{children}</AuthProvider>
         <ToastContainer position="top-right" autoClose={4000} theme="colored" newestOnTop />
       </Body>
     </Html>

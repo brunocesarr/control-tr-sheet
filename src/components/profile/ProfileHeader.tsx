@@ -1,7 +1,7 @@
 'use client';
 
 import type { Models } from 'appwrite';
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { MdCheck, MdContentCopy, MdLogout, MdVerifiedUser } from 'react-icons/md';
 
 import Avatar from '@/components/ui/Avatar';
@@ -28,7 +28,7 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
   const { copy, copiedKey } = useCopyToClipboard();
 
   return (
-    <motion.section
+    <m.section
       variants={fadeInUp}
       initial="hidden"
       animate="visible"
@@ -39,7 +39,7 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
           aria-hidden
           className="absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,white_1px,transparent_0)] [background-size:16px_16px] opacity-20"
         />
-        <motion.span
+        <m.span
           aria-hidden
           animate={{ x: [0, 18, 0], y: [0, -10, 0] }}
           transition={{ repeat: Infinity, duration: 12, ease: 'easeInOut' }}
@@ -49,13 +49,13 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
 
       <div className="flex flex-col gap-4 px-5 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-end gap-4">
-          <motion.div
+          <m.div
             initial={{ scale: 0.7, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ ...springSnappy, delay: 0.1 }}
             className="-mt-10 shrink-0">
             <Avatar name={user.name} email={user.email} size="xl" className="ring-4 ring-white" />
-          </motion.div>
+          </m.div>
 
           <div className="min-w-0 py-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -63,13 +63,13 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
                 {user.name || 'Usuário sem nome'}
               </h1>
               {isAdmin && (
-                <motion.span
+                <m.span
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ delay: 0.25 }}
                   className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold tracking-wider text-emerald-700 uppercase">
                   <MdVerifiedUser aria-hidden /> Administrador
-                </motion.span>
+                </m.span>
               )}
             </div>
 
@@ -96,15 +96,15 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
           </div>
         </div>
 
-        <motion.button
+        <m.button
           type="button"
           onClick={onLogout}
           whileHover={{ y: -1 }}
           whileTap={{ scale: 0.97 }}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
           <MdLogout aria-hidden /> Sair
-        </motion.button>
+        </m.button>
       </div>
-    </motion.section>
+    </m.section>
   );
 }

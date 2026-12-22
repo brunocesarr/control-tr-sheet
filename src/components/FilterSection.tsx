@@ -1,48 +1,35 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useContext, useRef, useState } from 'react';
-import { MdDownload, MdOutlineFilterAltOff, MdRefresh, MdSearch } from 'react-icons/md';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
+import { useCallback, useContext, useRef } from 'react';
+import { MdClose, MdSearch } from 'react-icons/md';
 
-import { ConfirmModal } from '@/components/CustomModals';
 import { springSnappy } from '@/configs/motion';
-import { PAGE_SIZE_OPTIONS, SheetContext, type StatusFilter } from '@/contexts/useSheetContext';
-import { buildCsvFilename, downloadCsv, rowsToCsv } from '@/helpers/csv';
+import { SheetContext, SheetSearchContext } from '@/contexts/useSheetContext';
+import { pluralise } from '@/helpers/utils';
 import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
 
-const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: 'all', label: 'Todos' },
-  { value: 'done', label: 'Entregues' },
-  { value: 'pending', label: 'Não entregues' },
-  { value: 'invalid-document', label: 'CPF/CNPJ inválido' },
-];
-
-const FIELD =
-  'rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
-const GHOST_BUTTON =
-  'inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
-
+/**
+ * Search toolbar.
+ *
+ * Slimmed down in the redesign. The status filter now lives in the summary
+ * tiles, page size in the pagination footer, and refresh / export / season
+ * reset in the page header, so this card no longer took a whole phone screen.
+ *
+ * Sticky under the header below `lg`, where the list is long and the page
+ * itself scrolls: search stays one thumb away. On desktop the table scrolls
+ * inside its own container, so the toolbar can stay in the flow.
+ */
 export default function FilterSection() {
-  const {
-    filter,
-    setFilter,
-    resetFilter,
-    hasActiveFilter,
-    updateAllToNoDeliveryStatus,
-    refetch,
-    isFetching,
-    isMutating,
-    response,
-    totalRows,
-  } = useContext(SheetContext);
+  const { resetFilter, hasActiveFilter, response, totalRows, isFiltering } =
+    useContext(SheetContext);
 
-  const [openConfirmModal, setOpenConfirmModal] = useState(false);
+  // The raw keyword updates at keystroke speed; only this input reads it.
+  const { keyword, setKeyword } = useContext(SheetSearchContext);
+
   const searchRef = useRef<HTMLInputElement>(null);
 
-  /**
-   * `filter.keyword` is the single source of truth — no local draft, no timer.
-   * The context defers the expensive re-filter, so typing stays responsive.
-   */
   const focusSearch = useCallback((event: KeyboardEvent) => {
     event.preventDefault();
     searchRef.current?.focus();
@@ -56,145 +43,86 @@ export default function FilterSection() {
   useKeyboardShortcut('/', focusSearch);
   useKeyboardShortcut('Escape', clearOnEscape, { allowInInput: true });
 
-  /** Exports what is on screen, respecting filter and sort order. */
-  const handleExport = useCallback(() => {
-    downloadCsv(rowsToCsv(response), buildCsvFilename());
-  }, [response]);
+  const count = (
+    <>
+      <span className="font-semibold text-slate-900">
+        {response.length.toLocaleString('pt-BR')}
+      </span>{' '}
+      {pluralise(response.length, 'registro', 'registros')}
+      {hasActiveFilter && <> de {totalRows.toLocaleString('pt-BR')}</>}
+    </>
+  );
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-card lg:flex-row lg:items-end lg:justify-between">
-      <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-end">
-        <label className="flex flex-1 flex-col gap-1.5 text-sm text-slate-700">
-          <span className="text-xs font-semibold">Buscar</span>
-          <span className="relative">
-            <MdSearch
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-lg text-slate-400"
-            />
-            <input
-              ref={searchRef}
-              type="search"
-              value={filter.keyword}
-              onChange={(event) => setFilter({ ...filter, keyword: event.target.value })}
-              placeholder="Nome, CPF/CNPJ, CIB, imóvel ou observação…"
-              className={`${FIELD} w-full pr-14 pl-10`}
-            />
-            {!filter.keyword && (
-              <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 sm:block">
-                /
-              </kbd>
-            )}
-          </span>
+    // top-14 / sm:top-16 = Navbar height, so the toolbar docks right under it.
+    <section
+      aria-label="Busca"
+      className="sticky top-14 z-20 -mx-4 bg-slate-50/90 px-4 py-2 backdrop-blur-md sm:top-16 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+      <div className="flex items-center gap-2 sm:gap-3">
+        <label className="relative min-w-0 flex-1">
+          <span className="sr-only">Buscar registros</span>
+          <MdSearch
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-lg text-slate-400"
+          />
+          <input
+            ref={searchRef}
+            type="search"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            placeholder="Buscar nome, CPF/CNPJ, CIB, imóvel…"
+            enterKeyHint="search"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-12 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
+          />
+
+          {keyword ? (
+            <button
+              type="button"
+              onClick={() => {
+                setKeyword('');
+                searchRef.current?.focus();
+              }}
+              aria-label="Limpar busca"
+              className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-700">
+              <MdClose aria-hidden />
+            </button>
+          ) : (
+            <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 sm:block">
+              /
+            </kbd>
+          )}
         </label>
 
-        <label className="flex flex-col gap-1.5 text-sm text-slate-700">
-          <span className="text-xs font-semibold">Status</span>
-          <select
-            value={filter.status}
-            onChange={(event) =>
-              setFilter({ ...filter, status: event.target.value as StatusFilter })
-            }
-            className={FIELD}>
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {/* Result count (from `sm`; phones show it under the field). */}
+        <p
+          aria-live="polite"
+          className={`hidden shrink-0 text-xs text-slate-500 tabular-nums transition-opacity sm:block ${
+            isFiltering ? 'opacity-50' : ''
+          }`}>
+          {count}
+        </p>
 
-        <label className="flex flex-col gap-1.5 text-sm text-slate-700">
-          <span className="text-xs font-semibold">Por página</span>
-          <select
-            value={filter.pageSize}
-            onChange={(event) => setFilter({ ...filter, pageSize: Number(event.target.value) })}
-            className={FIELD}>
-            {PAGE_SIZE_OPTIONS.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="tabular mr-auto rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-500 lg:mr-1">
-          {response.length} de {totalRows}
-        </span>
-
+        {/* Resets search AND status, whichever is active. */}
         <AnimatePresence initial={false}>
           {hasActiveFilter && (
-            <motion.button
+            <m.button
               key="clear-filter"
               type="button"
               onClick={resetFilter}
-              initial={{ opacity: 0, scale: 0.9, width: 0 }}
-              animate={{ opacity: 1, scale: 1, width: 'auto' }}
-              exit={{ opacity: 0, scale: 0.9, width: 0 }}
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
               transition={springSnappy}
-              className={`${GHOST_BUTTON} overflow-hidden whitespace-nowrap`}>
-              <MdOutlineFilterAltOff aria-hidden /> Limpar
-            </motion.button>
+              className="h-11 shrink-0 rounded-xl px-3 text-sm font-medium text-emerald-700 focus-ring transition-colors hover:bg-emerald-50">
+              Limpar
+            </m.button>
           )}
         </AnimatePresence>
-
-        <motion.button
-          type="button"
-          onClick={handleExport}
-          disabled={response.length === 0}
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.97 }}
-          title="Exporta os registros filtrados em CSV (compatível com Excel pt-BR)"
-          className={GHOST_BUTTON}>
-          <MdDownload aria-hidden /> CSV
-        </motion.button>
-
-        <motion.button
-          type="button"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.97 }}
-          className={GHOST_BUTTON}>
-          <motion.span
-            animate={isFetching ? { rotate: 360 } : { rotate: 0 }}
-            transition={
-              isFetching ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.2 }
-            }
-            className="flex">
-            <MdRefresh aria-hidden />
-          </motion.span>
-          Atualizar
-        </motion.button>
-
-        <motion.button
-          type="button"
-          onClick={() => setOpenConfirmModal(true)}
-          disabled={isMutating}
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.97 }}
-          className="rounded-xl bg-red-600 px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50">
-          Zerar temporada
-        </motion.button>
       </div>
 
-      {/*
-        `requireTyping` is the important change here. This writes to every row in
-        the spreadsheet and cannot be undone, so a single click was too cheap.
-      */}
-      <ConfirmModal
-        open={openConfirmModal}
-        setOpen={setOpenConfirmModal}
-        title="Zerar a temporada"
-        message={`TODOS os ${totalRows} registros serão marcados como NÃO ENTREGUES, inclusive os que não estão visíveis nos filtros atuais. Esta ação não pode ser desfeita.`}
-        confirmLabel="Sim, zerar tudo"
-        requireTyping="ZERAR"
-        confirmAction={async () => {
-          await updateAllToNoDeliveryStatus();
-          setOpenConfirmModal(false);
-        }}
-      />
+      <p aria-hidden className="mt-1.5 px-1 text-xs text-slate-500 tabular-nums sm:hidden">
+        {count}
+      </p>
     </section>
   );
 }

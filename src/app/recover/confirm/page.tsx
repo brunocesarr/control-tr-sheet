@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useContext, useState } from 'react';
+import { Suspense, useContext, useState } from 'react';
 import { MdErrorOutline } from 'react-icons/md';
 
 import AuthShell from '@/components/auth/AuthShell';
@@ -10,11 +10,25 @@ import FormBanner from '@/components/auth/FormBanner';
 import PasswordChecklist from '@/components/auth/PasswordChecklist';
 import SubmitButton from '@/components/auth/SubmitButton';
 import TextField from '@/components/auth/TextField';
+import Loader from '@/components/Loader';
 import { AuthContext } from '@/contexts/useAuthContext';
 import { validatePassword } from '@/helpers/validators';
 
-/** Appwrite appends ?userId=…&secret=… to the recovery URL. */
+/**
+ * This page cannot render anything useful without its params, so it keeps
+ * useSearchParams() behind its own Suspense boundary. The root layout no longer
+ * has one, which is what lets every other page be prerendered with content.
+ */
 export default function RecoverConfirmPage() {
+  return (
+    <Suspense fallback={<Loader />}>
+      <RecoverConfirmForm />
+    </Suspense>
+  );
+}
+
+/** Appwrite appends ?userId=…&secret=… to the recovery URL. */
+function RecoverConfirmForm() {
   const { confirmPasswordRecovery } = useContext(AuthContext);
   const router = useRouter();
   const searchParams = useSearchParams();
