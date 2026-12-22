@@ -1,4 +1,4 @@
-import { probeAppwrite } from '@/helpers/appwrite-health';
+import { probeAppwrite, type AppwriteProbe } from '@/helpers/appwrite-health';
 import { serverEnv } from '@/configs/env.server';
 
 export const runtime = 'nodejs';
@@ -9,11 +9,11 @@ export const maxDuration = 30;
  * GET /api/v1/cron/keep-alive
  *
  * Scheduled heartbeat that keeps the Appwrite Cloud project out of the 7-day
- * inactivity pause. Hit by two independent schedulers:
+ * inactivity pause. Called daily at 05:00 UTC by Vercel Cron (vercel.json).
  *
- *   1. GitHub Actions — every 3 days (PRIMARY), runs outside Vercel/Appwrite.
- *   2. Vercel Cron — daily (SECONDARY), covers GitHub disabling the schedule
- *      after 60 days of repo inactivity.
+ * The GitHub Actions workflow (.github/workflows/keep-alive.yml) is the second,
+ * independent heartbeat, 12 hours later. It calls the public /api/v1/health
+ * instead, which runs the same probe, so GitHub needs no copy of CRON_SECRET.
  *
  * Requires `Authorization: Bearer <CRON_SECRET>`. Vercel Cron sends this
  * automatically once CRON_SECRET is set as a project env var.
@@ -33,6 +33,20 @@ function isAuthorised(request: Request): boolean {
   const header = request.headers.get('authorization') ?? '';
   const provided = header.startsWith('Bearer ') ? header.slice(7) : '';
   return provided.length > 0 && safeEqual(provided, serverEnv.cronSecret);
+}
+
+/** Tells the operator what to fix, based on how the probe failed. */
+function describeFailure(appwrite: AppwriteProbe): string {
+  if (appwrite.outcome !== 'up') {
+    return 'Appwrite is unreachable. Check https://status.appwrite.io and whether the project is paused.';
+  }
+  if (!serverEnv.appwriteApiKey) {
+    return 'Appwrite is reachable but the ping was not authenticated. Set APPWRITE_API_KEY (scope: health.read).';
+  }
+  // A key was sent and Appwrite still refused: wrong/expired key, missing
+  // scope, or a paused project. Telling the operator to "set the key" here
+  // would send them after the wrong problem.
+  return `Appwrite rejected the authenticated call (HTTP ${appwrite.status}). Check that APPWRITE_API_KEY is valid with scope health.read, and open the project in the Appwrite Console in case it is paused.`;
 }
 
 export async function GET(request: Request) {
@@ -62,10 +76,7 @@ export async function GET(request: Request) {
       ...(succeeded
         ? {}
         : {
-            action:
-              appwrite.outcome === 'up'
-                ? 'Appwrite is reachable but the ping was not authenticated. Set APPWRITE_API_KEY (scope: health.read).'
-                : 'Appwrite is unreachable. Check https://status.appwrite.io and whether the project is paused.',
+            action: describeFailure(appwrite),
           }),
     },
     {
