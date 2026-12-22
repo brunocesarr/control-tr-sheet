@@ -11,6 +11,12 @@ import {
 } from 'react';
 import { toast } from 'react-toastify';
 
+import {
+  buildProducerIndex,
+  findFocusedProducer,
+  producerKey,
+  type ProducerSummary,
+} from '@/helpers/producers';
 import { normaliseObservation } from '@/helpers/sheet-observations';
 import {
   DEFAULT_SORT,
@@ -19,7 +25,7 @@ import {
   type SortKey,
   type SortState,
 } from '@/helpers/sheet-sort';
-import { normaliseText, onlyAlphanumeric } from '@/helpers/utils';
+import { formatDocument, normaliseText, onlyAlphanumeric } from '@/helpers/utils';
 import { normaliseDocument } from '@/helpers/validators';
 import {
   DEFAULT_PAGE_SIZE,
@@ -94,8 +100,17 @@ export interface SheetContextValue {
   totalPages: number;
   paginatedRows: SheetRowData[];
 
+  /** Producer (CPF/CNPJ) of a row, when they have more than one property. */
+  producerOf: (row: SheetRowData) => ProducerSummary | null;
+  /** The producer the search is pinned to (see focusProducer), if any. */
+  focusedProducer: ProducerSummary | null;
+  /** Filters the list down to every property of this row's producer. */
+  focusProducer: (row: SheetRowData) => void;
+
   selectedRanges: ReadonlySet<string>;
   selectedRows: SheetRowData[];
+  /** Adds these rows to the selection (keeps what was already selected). */
+  selectRanges: (cellRanges: readonly string[]) => void;
   toggleRowSelection: (cellRange: string) => void;
   toggleSelectAllOnPage: () => void;
   clearSelection: () => void;
@@ -234,6 +249,30 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [data]
   );
 
+  // ── Producers ───────────────────────────────────────────────────────────
+  /** Over the full dataset: "3 imóveis" must not shrink when filtering. */
+  const producers = useMemo(() => buildProducerIndex(data), [data]);
+
+  const producerOf = useCallback(
+    (row: SheetRowData) => {
+      const key = producerKey(row.cpf);
+      const summary = key ? producers.get(key) : undefined;
+      return summary && summary.total > 1 ? summary : null;
+    },
+    [producers]
+  );
+
+  const focusedProducer = useMemo(
+    () => findFocusedProducer(producers, deferredKeyword),
+    [producers, deferredKeyword]
+  );
+
+  const focusProducer = useCallback((row: SheetRowData) => {
+    setKeyword(formatDocument(row.cpf));
+    setStatus('all');
+    setRequestedPage(1);
+  }, []);
+
   /** Computed over the FULL dataset — stats must not shift when filtering. */
   const stats = useMemo<SheetStats>(() => {
     let done = 0;
@@ -326,6 +365,10 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   }, [paginatedRows]);
 
   const clearSelection = useCallback(() => setSelectedRanges(new Set()), []);
+
+  const selectRanges = useCallback((cellRanges: readonly string[]) => {
+    setSelectedRanges((current) => new Set([...current, ...cellRanges]));
+  }, []);
 
   // ── Mutations ───────────────────────────────────────────────────────────
   /** Rewrites one cached row in place. */
@@ -541,8 +584,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       setPage,
       totalPages,
       paginatedRows,
+      producerOf,
+      focusedProducer,
+      focusProducer,
       selectedRanges,
       selectedRows,
+      selectRanges,
       toggleRowSelection,
       toggleSelectAllOnPage,
       clearSelection,
@@ -577,8 +624,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       setPage,
       totalPages,
       paginatedRows,
+      producerOf,
+      focusedProducer,
+      focusProducer,
       selectedRanges,
       selectedRows,
+      selectRanges,
       toggleRowSelection,
       toggleSelectAllOnPage,
       clearSelection,

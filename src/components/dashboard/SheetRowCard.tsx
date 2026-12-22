@@ -3,7 +3,9 @@
 import { MdCheck, MdContentCopy, MdErrorOutline } from 'react-icons/md';
 
 import ObservationCell from '@/components/dashboard/ObservationCell';
+import ProducerChip from '@/components/dashboard/ProducerChip';
 import StatusToggle from '@/components/dashboard/StatusToggle';
+import type { ProducerSummary } from '@/helpers/producers';
 import { formatDocument } from '@/helpers/utils';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
 
@@ -16,6 +18,9 @@ interface SheetRowCardProps {
   onToggleStatus: () => void;
   onCopy: (value: string, key: string) => void;
   onEditObservations: () => void;
+  /** Set when the producer owns more than one property. */
+  producer?: ProducerSummary | null;
+  onFocusProducer?: () => void;
 }
 
 /**
@@ -33,6 +38,8 @@ export default function SheetRowCard({
   onToggleStatus,
   onCopy,
   onEditObservations,
+  producer,
+  onFocusProducer,
 }: SheetRowCardProps) {
   const documentKey = `${row.cellRange}-document`;
 
@@ -105,6 +112,10 @@ export default function SheetRowCard({
                   <MdContentCopy aria-hidden />
                 )}
               </button>
+            )}
+
+            {producer && onFocusProducer && (
+              <ProducerChip producer={producer} onClick={onFocusProducer} />
             )}
           </div>
 
