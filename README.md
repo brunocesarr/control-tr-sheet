@@ -128,7 +128,7 @@ Pontos importantes:
 
 ## Começando
 
-**Pré-requisitos:** Node 20.11+, uma conta Appwrite Cloud e uma service
+**Pré-requisitos:** Node 26 (veja `.nvmrc`), uma conta Appwrite Cloud e uma service
 account do Google Cloud com a Sheets API habilitada.
 
 ```
@@ -137,7 +137,7 @@ git clone https://github.com/brunocesarr/control-tr-sheet.git
 cd control-tr-sheet
 
 npm ci
-cp .env.example .env.local   # preencha os valores
+cp .env.example .env         # preencha os valores
 
 npm run dev                  # http://localhost:3000
 ```
@@ -158,21 +158,44 @@ aceitar tokens inseguros.
 
 ## Variáveis de ambiente
 
-Consulte [`.env.example`](./.env.example) para a lista completa e comentada.
+Consulte [`.env.example`](./.env.example) para a lista completa e comentada
+(com valores padrão e como gerar cada segredo).
 
-| Variável                                  | Escopo   | Obrigatória |
-| ----------------------------------------- | -------- | :---------: |
-| `NEXT_PUBLIC_APPWRITE_ENDPOINT`           | browser  |     ⬜      |
-| `NEXT_PUBLIC_APP_WRITE_PROJECT_ID`        | browser  |     ✅      |
-| `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ✅      |
-| `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      |
-| `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      |
-| `JWT_SECRET`                              | servidor |     ✅      |
-| `SESSION_TTL_SECONDS`                     | servidor |     ⬜      |
-| `GOOGLE_SERVICE_SHEET_ID`                 | servidor |     ✅      |
-| `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      |
-| `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      |
-| `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      |
+| Variável                                  | Escopo   | Obrigatória | Na Vercel                  | Descrição                                                                       |
+| ----------------------------------------- | -------- | :---------: | -------------------------- | ------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_APPWRITE_ENDPOINT`           | browser  |     ⬜      | —                          | Endpoint do Appwrite (padrão `https://cloud.appwrite.io/v1`)                    |
+| `NEXT_PUBLIC_APP_WRITE_PROJECT_ID`        | browser  |     ✅      | Dev · Preview · Prod       | ID do projeto no Appwrite                                                       |
+| `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ⬜      | —                          | URL absoluta da app para chamadas do servidor (padrão `VERCEL_URL` / localhost) |
+| `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      | —                          | Sufixo das chaves do localStorage por ambiente                                  |
+| `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      | Preview · Prod (🔒 Secret) | Chave de obfuscação do localStorage (padrão `control-tr-sheet`)                 |
+| `JWT_SECRET`                              | servidor |     ✅      | Dev · Preview · Prod       | Assina o cookie de sessão (HS256, ≥ 32 caracteres)                              |
+| `SESSION_TTL_SECONDS`                     | servidor |     ⬜      | —                          | Duração da sessão (padrão `3600`)                                               |
+| `CRON_SECRET`                             | servidor |     ✅      | Preview · Prod (🔒 Secret) | Protege `/api/v1/cron/*` (≥ 16 caracteres)                                      |
+| `APPWRITE_API_KEY`                        | servidor |     ⬜      | Preview · Prod (🔒 Secret) | API key Appwrite com escopo `health.read` (keep-alive)                          |
+| `GOOGLE_SERVICE_SHEET_ID`                 | servidor |     ✅      | Dev · Preview · Prod       | ID da planilha                                                                  |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      | Dev · Preview · Prod       | E-mail da service account                                                       |
+| `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      | Dev · Preview · Prod       | Chave privada PEM da service account (`\n` literais)                            |
+| `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      | Preview · Prod             | Nome da aba (padrão `Lista de ITR's`)                                           |
+| `GOOGLE_SHEET_STATUS_DONE`                | servidor |     ⬜      | Preview · Prod             | Texto de STATUS entregue (padrão `ENTREGUE`)                                    |
+| `GOOGLE_SHEET_STATUS_PENDING`             | servidor |     ⬜      | Preview · Prod             | Texto de STATUS pendente (padrão `NÃO ENTREGUE`)                                |
+| `GOOGLE_SHEET_STATUS_WRITE_MODE`          | servidor |     ⬜      | Preview · Prod             | `auto` \| `boolean` \| `text` (padrão `auto`)                                   |
+| `_APP_ENV`                                | —        |     ⬜      | Prod                       | Rótulo do ambiente; não é lido pelo código                                      |
+
+Na Vercel também existe `ENABLE_EXPERIMENTAL_COREPACK=1`, usada só no build
+para o Corepack ativar a versão do pnpm definida em `packageManager`.
+
+### Baixando as variáveis da Vercel
+
+```bash
+npx vercel link --project control-tr-sheet
+npx vercel env pull --environment=production .env.vercel
+```
+
+Variáveis do tipo **Secret** (🔒 na tabela) não podem ser baixadas: o CLI
+grava `[SENSITIVE]` no lugar. Para desenvolvimento local, gere valores próprios
+(`CRON_SECRET`) ou deixe em branco as opcionais. Algumas variáveis existem só
+em Preview/Production, por isso use `--environment=production` em vez do padrão
+(`development`).
 
 ---
 
