@@ -345,6 +345,12 @@ Want me to add a `scripts/inspect-sheet.ts` one-off that prints the resolved hea
 | `npm run verify`     | Roda tudo (usado no CI)                 |
 | `pnpm test:e2e`      | Testes de ponta a ponta (Playwright)    |
 
+### Decisões em aberto
+
+- [0001 · Dependência do plano gratuito do Appwrite](./docs/decisoes/0001-dependencia-do-appwrite.md):
+  projetos Free sem atividade por 7 dias são pausados e, após 90 dias pausados,
+  apagados.
+
 ### Monitoramento de erros
 
 Erros viram uma linha JSON nos logs do servidor (Vercel → projeto → **Logs**):
