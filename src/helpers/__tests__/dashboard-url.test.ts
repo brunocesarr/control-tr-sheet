@@ -17,6 +17,7 @@ describe('parseDashboardQuery', () => {
 
   it('decodes spaces and accents', () => {
     expect(parseDashboardQuery('?busca=s%C3%A3o+jo%C3%A3o').keyword).toBe('são joão');
+    expect(parseDashboardQuery('?status=duplicados').status).toBe('duplicates');
   });
 
   it('falls back to defaults on anything unexpected', () => {

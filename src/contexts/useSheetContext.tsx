@@ -15,6 +15,7 @@ import {
 import { toast } from 'react-toastify';
 
 import { buildDashboardSearch, parseDashboardQuery } from '@/helpers/dashboard-url';
+import { findDuplicateGroups, type DuplicateGroup } from '@/helpers/duplicates';
 import { computeDeliveryPace, todayIso, type DeliveryPace } from '@/helpers/delivery-pace';
 import {
   buildProducerIndex,
@@ -49,7 +50,8 @@ import {
 } from '@/services/sheet.service';
 
 /** 'invalid-document' surfaces rows whose CPF/CNPJ check digits fail. */
-export type StatusFilter = 'all' | 'done' | 'pending' | 'invalid-document';
+/** 'duplicates': same CPF/CNPJ and CIB in more than one row (helpers/duplicates). */
+export type StatusFilter = 'all' | 'done' | 'pending' | 'invalid-document' | 'duplicates';
 
 export { PAGE_SIZE_OPTIONS, DEFAULT_PAGE_SIZE };
 
@@ -93,6 +95,8 @@ export interface SheetContextValue {
    * dated deliveries (column missing or not used yet).
    */
   deliveryPace: DeliveryPace | null;
+  /** Records present in more than one row, over the full dataset. */
+  duplicateGroups: DuplicateGroup<SheetRowData>[];
 
   filter: SheetFilter;
   /** True while results still reflect an older keyword than the one typed. */
@@ -317,6 +321,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     };
   }, [data]);
 
+  const duplicateGroups = useMemo(() => findDuplicateGroups(data), [data]);
+  const duplicateRanges = useMemo(
+    () => new Set(duplicateGroups.flatMap((group) => group.rows.map((row) => row.cellRange))),
+    [duplicateGroups]
+  );
+
   const deliveryPace = useMemo(() => {
     if (!tracksDeliveryDates) return null;
     const dates = data.filter((row) => row.hasDone).map((row) => row.deliveredAt);
@@ -339,6 +349,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       if (status === 'done' && !row.hasDone) continue;
       if (status === 'pending' && row.hasDone) continue;
       if (status === 'invalid-document' && row.isDocumentValid) continue;
+      if (status === 'duplicates' && !duplicateRanges.has(row.cellRange)) continue;
 
       if (
         !needle ||
@@ -351,7 +362,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     }
 
     return sortRows(matching, sort);
-  }, [searchIndex, deferredKeyword, status, sort]);
+  }, [searchIndex, deferredKeyword, status, sort, duplicateRanges]);
 
   // ── Sort & Pagination ───────────────────────────────────────────────────
   const totalPages = Math.max(1, Math.ceil(filteredValues.length / pageSize));
@@ -667,6 +678,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       totalRows: data.length,
       stats,
       deliveryPace,
+      duplicateGroups,
       filter,
       setStatusFilter,
       setPageSize: changePageSize,
@@ -708,6 +720,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       data.length,
       stats,
       deliveryPace,
+      duplicateGroups,
       filter,
       setStatusFilter,
       changePageSize,

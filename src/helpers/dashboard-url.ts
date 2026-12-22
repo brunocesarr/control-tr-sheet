@@ -20,6 +20,7 @@ const STATUS_SLUGS: Record<Exclude<StatusFilter, 'all'>, string> = {
   done: 'entregues',
   pending: 'pendentes',
   'invalid-document': 'documento-invalido',
+  duplicates: 'duplicados',
 };
 
 const STATUS_BY_SLUG = new Map(
