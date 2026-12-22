@@ -1,5 +1,9 @@
 'use client';
 
+import { useEffect } from 'react';
+
+import { reportClientError } from '@/helpers/client-error-reporter';
+
 /** Same shell-via-constants approach as the root layout. */
 const Html = 'html' as const;
 const Body = 'body' as const;
@@ -11,6 +15,15 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    reportClientError({
+      kind: 'boundary',
+      message: error.message || error.name,
+      stack: error.stack,
+      digest: error.digest,
+    });
+  }, [error]);
+
   return (
     <Html lang="pt-br">
       <Body className="flex min-h-dvh items-center justify-center bg-slate-900 px-6">

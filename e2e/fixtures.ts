@@ -77,6 +77,8 @@ export interface Calls {
   status: { cellRange: string; rowKey: string; hasDone: boolean }[];
   bulk: { hasDone: boolean; targets?: { cellRange: string; rowKey: string }[] }[];
   observations: { cellRange: string; rowKey: string; observations: string }[];
+  /** Bodies sent to /api/v1/client-errors. */
+  reports: Record<string, unknown>[];
   unexpected: string[];
 }
 
@@ -85,9 +87,13 @@ export interface FakeSheet {
   calls: Calls;
   /** Answers the next status write with 409 row-mismatch (moved row). */
   failNextWriteWithMismatch: () => void;
+  /** Answers the next status write with a 500 (server failure). */
+  failNextWriteWithServerError: () => void;
+  /** Set by tests that provoke an error on purpose. */
+  allowReports: boolean;
 }
 
-async function mintSession(): Promise<string> {
+export async function mintSession(): Promise<string> {
   return new SignJWT({
     sessionId: 'e2e-session',
     isAdmin: true,
@@ -108,8 +114,12 @@ const json = (route: Route, body: unknown, status = 200) =>
 
 async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
   let mismatchNext = false;
+  let serverErrorNext = false;
   sheet.failNextWriteWithMismatch = () => {
     mismatchNext = true;
+  };
+  sheet.failNextWriteWithServerError = () => {
+    serverErrorNext = true;
   };
 
   // Registered first = matched last: anything below that is not mocked.
@@ -138,6 +148,10 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
 
     const body = parseBody(request) as Calls['status'][number];
     sheet.calls.status.push(body);
+    if (serverErrorNext) {
+      serverErrorNext = false;
+      return json(route, { message: 'Não foi possível atualizar o status.' }, 500);
+    }
     if (mismatchNext) {
       mismatchNext = false;
       return json(route, { message: ROW_MISMATCH_MESSAGE, code: 'row-mismatch' }, 409);
@@ -179,6 +193,12 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
     });
   });
 
+  // Error reports: recorded, so a test can assert what would be logged.
+  await page.route('**/api/v1/client-errors', (route, request) => {
+    sheet.calls.reports.push(parseBody(request) as Record<string, unknown>);
+    return route.fulfill({ status: 204 });
+  });
+
   await page.route('**/api/v1/history**', (route) =>
     json(route, [
       {
@@ -209,8 +229,10 @@ export const test = base.extend<{ sheet: FakeSheet }>({
   sheet: async ({ page, context }, use) => {
     const sheet: FakeSheet = {
       rows: seedRows(),
-      calls: { status: [], bulk: [], observations: [], unexpected: [] },
+      calls: { status: [], bulk: [], observations: [], reports: [], unexpected: [] },
       failNextWriteWithMismatch: () => {},
+      failNextWriteWithServerError: () => {},
+      allowReports: false,
     };
     await context.addCookies([
       { name: E2E_SESSION_COOKIE, value: await mintSession(), url: E2E_BASE_URL, httpOnly: true },
@@ -220,6 +242,10 @@ export const test = base.extend<{ sheet: FakeSheet }>({
     await use(sheet);
 
     expect(sheet.calls.unexpected, 'API calls without a mock').toEqual([]);
+    // Every test doubles as a check that the page raised no error report.
+    if (!sheet.allowReports) {
+      expect(sheet.calls.reports, 'error reports raised by the page').toEqual([]);
+    }
   },
 });
 

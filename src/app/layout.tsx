@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { ToastContainer } from 'react-toastify';
 
+import ErrorReporter from '@/components/ErrorReporter';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import AuthProvider from '@/contexts/useAuthContext';
 
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             instead of a full-screen spinner. */}
         <AuthProvider>{children}</AuthProvider>
         <ServiceWorkerRegister />
+        <ErrorReporter />
         {/* limit: marking ten rows quickly would otherwise stack ten "Desfazer"
             toasts; older ones queue and the newest action stays on top. */}
         <ToastContainer

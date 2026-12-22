@@ -345,6 +345,25 @@ Want me to add a `scripts/inspect-sheet.ts` one-off that prints the resolved hea
 | `npm run verify`     | Roda tudo (usado no CI)                 |
 | `pnpm test:e2e`      | Testes de ponta a ponta (Playwright)    |
 
+### Monitoramento de erros
+
+Erros viram uma linha JSON nos logs do servidor (Vercel → projeto → **Logs**):
+
+| Evento         | Origem                                                                       |
+| -------------- | ---------------------------------------------------------------------------- |
+| `server-error` | Qualquer erro capturado pelo Next.js no servidor (`onRequestError`)          |
+| `client-error` | Erros no navegador: exceções, telas de erro e falhas 5xx/de rede nas APIs    |
+
+Para ver só esses, busque por `"event":"client-error"` ou `"event":"server-error"`.
+Cada linha traz a rota (sem query string), a mensagem e, no navegador, o id do
+usuário no Appwrite. CPF/CNPJ e e-mails são mascarados antes de sair do
+navegador e de novo no servidor (`src/helpers/error-report.ts`). Erros 4xx
+esperados (validação, linha alterada, sessão expirada) não são reportados.
+
+Para receber **alertas** (e-mail/Slack), configure no painel da Vercel um alerta
+ou um log drain sobre esses eventos, ou troque o envio por um serviço como o
+Sentry: o ponto único é `reportClientError` + `onRequestError`.
+
 ### Testes de ponta a ponta
 
 `pnpm test:e2e` compila o app em `.next-e2e`, sobe na porta 3200 e roda

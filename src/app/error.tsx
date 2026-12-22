@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 
+import { reportClientError } from '@/helpers/client-error-reporter';
+
 export default function AppError({
   error,
   reset,
@@ -11,6 +13,12 @@ export default function AppError({
 }) {
   useEffect(() => {
     console.error('[app/error]', error);
+    reportClientError({
+      kind: 'boundary',
+      message: error.message || error.name,
+      stack: error.stack,
+      digest: error.digest,
+    });
   }, [error]);
 
   return (
