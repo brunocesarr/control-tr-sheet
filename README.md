@@ -36,6 +36,23 @@ e controle de acesso por função.
 - ⚡ Ação em massa que compara antes de gravar (economiza cota da API)
 - 📄 Paginação com tamanho de página configurável e persistido
 - 🇧🇷 Interface em português, com validação de CPF por dígito verificador
+- 🛡️ Gravação recusada se a linha da planilha mudou (inserções/ordenação feitas direto no Sheets)
+- 🕓 Histórico de alterações (aba "Histórico" na planilha + página `/history`)
+- ↩️ "Desfazer" nas edições do dia a dia e confirmação nas ações destrutivas
+- 🏡 Agrupamento por produtor (CPF com vários imóveis), com seleção de todos
+- 📅 Data da entrega (coluna opcional `DATA ENTREGA`), ritmo da temporada e prazo com alerta
+- 🔗 Filtro, busca e página na URL: links compartilháveis e botão voltar funcionando
+- 📱 Instalável como app (PWA), com página "Sem conexão"; nenhum dado fica salvo no aparelho
+
+### Instalar no celular
+
+- **Android (Chrome/Edge):** menu ⋮ → "Instalar app" (ou "Adicionar à tela inicial").
+- **iPhone (Safari):** compartilhar → "Adicionar à Tela de Início".
+
+O app abre em tela cheia direto no painel. Segurando o ícone (Android) há
+atalhos para "Pendentes" e "Histórico". O service worker (`public/sw.js`) só
+mostra uma página de "Sem conexão": páginas e dados da planilha nunca são
+guardados no aparelho.
 
 ---
 
@@ -43,7 +60,7 @@ e controle de acesso por função.
 
 | Camada          | Tecnologia                          |
 | --------------- | ----------------------------------- |
-| Framework       | Next.js 15 (App Router) · React 19  |
+| Framework       | Next.js 16 (App Router) · React 19  |
 | Linguagem       | TypeScript (strict)                 |
 | Estilo          | Tailwind CSS v4                     |
 | Autenticação    | Appwrite Cloud                      |

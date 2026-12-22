@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { ToastContainer } from 'react-toastify';
 
+import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import AuthProvider from '@/contexts/useAuthContext';
 
 import './globals.css';
@@ -21,6 +22,9 @@ export const metadata: Metadata = {
   title: { default: "Controle de ITR's", template: "%s | Controle de ITR's" },
   description: 'Gestão de entregas de declarações do Imposto Territorial Rural.',
   robots: { index: false, follow: false }, // internal tool — keep it out of search
+  applicationName: "Controle de ITR's",
+  // iOS "Adicionar à Tela de Início": full screen, short name under the icon.
+  appleWebApp: { capable: true, title: 'ITR', statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {
@@ -41,6 +45,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             useSearchParams, so pages prerender with their real content
             instead of a full-screen spinner. */}
         <AuthProvider>{children}</AuthProvider>
+        <ServiceWorkerRegister />
         {/* limit: marking ten rows quickly would otherwise stack ten "Desfazer"
             toasts; older ones queue and the newest action stays on top. */}
         <ToastContainer

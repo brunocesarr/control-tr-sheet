@@ -43,6 +43,16 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The service worker must always be fresh (a stale one would keep old
+        // behaviour alive) and may only load same-origin code.
+        source: '/sw.js',
+        headers: [
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
+      {
         // Belt and braces: sheet data must never sit in a shared proxy cache.
         source: '/api/:path*',
         headers: [{ key: 'Cache-Control', value: 'private, no-store, max-age=0' }],
