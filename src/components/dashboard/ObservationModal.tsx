@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MdDeleteOutline, MdNotes } from 'react-icons/md';
 
@@ -147,7 +147,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
               <span
                 id="observation-counter"
                 aria-live="polite"
-                className={`tabular text-xs font-medium ${
+                className={`text-xs font-medium tabular-nums ${
                   isNearLimit ? 'text-amber-600' : 'text-slate-400'
                 }`}>
                 {remaining} restantes
@@ -156,25 +156,25 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
           </label>
 
           {failure && (
-            <motion.p
+            <m.p
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               role="alert"
               className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
               {failure}
-            </motion.p>
+            </m.p>
           )}
 
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
             {hadObservation && (
-              <motion.button
+              <m.button
                 type="button"
                 onClick={() => void submit('')}
                 disabled={isSubmitting}
                 whileTap={{ scale: 0.97 }}
                 className={`${BUTTON} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>
                 <MdDeleteOutline aria-hidden /> Remover
-              </motion.button>
+              </m.button>
             )}
 
             <div className="flex flex-1 gap-2 sm:justify-end">
@@ -186,7 +186,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
                 Cancelar
               </button>
 
-              <motion.button
+              <m.button
                 type="button"
                 onClick={() => void submit(draft)}
                 disabled={!isDirty || isSubmitting}
@@ -200,7 +200,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
                 ) : (
                   'Salvar'
                 )}
-              </motion.button>
+              </m.button>
             </div>
           </div>
         </div>

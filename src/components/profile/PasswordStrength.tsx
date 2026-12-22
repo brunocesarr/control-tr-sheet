@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { MdCheckCircle, MdRadioButtonUnchecked } from 'react-icons/md';
 
 import { springSoft } from '@/configs/motion';
@@ -53,7 +54,7 @@ export default function PasswordStrength({ rules }: { rules: Rule[] }) {
           {LEVELS.map((_, index) => {
             const filled = index < filledSegments;
             return (
-              <motion.span
+              <m.span
                 key={index}
                 animate={{ opacity: filled ? 1 : 0.25 }}
                 transition={springSoft}
@@ -63,19 +64,19 @@ export default function PasswordStrength({ rules }: { rules: Rule[] }) {
           })}
         </div>
 
-        <motion.span
+        <m.span
           key={level.label}
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           className={`text-xs font-semibold ${level.text}`}>
           {level.label}
-        </motion.span>
+        </m.span>
       </div>
 
       <ul className="grid gap-1.5 sm:grid-cols-2">
         <AnimatePresence initial={false}>
           {rules.map((rule, index) => (
-            <motion.li
+            <m.li
               key={rule.label}
               initial={{ opacity: 0, x: -6 }}
               animate={{ opacity: 1, x: 0 }}
@@ -84,7 +85,7 @@ export default function PasswordStrength({ rules }: { rules: Rule[] }) {
                 rule.satisfied ? 'text-emerald-700' : 'text-slate-500'
               }`}>
               {/* Keyframe pop confirms the moment a rule flips to satisfied. */}
-              <motion.span
+              <m.span
                 animate={rule.satisfied ? { scale: [1, 1.3, 1] } : { scale: 1 }}
                 transition={{ duration: 0.3 }}
                 className="flex">
@@ -93,9 +94,9 @@ export default function PasswordStrength({ rules }: { rules: Rule[] }) {
                 ) : (
                   <MdRadioButtonUnchecked aria-hidden className="text-slate-300" />
                 )}
-              </motion.span>
+              </m.span>
               {rule.label}
-            </motion.li>
+            </m.li>
           ))}
         </AnimatePresence>
       </ul>

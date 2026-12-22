@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MdClose } from 'react-icons/md';
@@ -90,7 +91,7 @@ export default function Modal({
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-          <motion.div
+          <m.div
             role="presentation"
             onClick={requestClose}
             variants={overlayVariants}
@@ -100,7 +101,7 @@ export default function Modal({
             className="absolute inset-0 bg-slate-950/50"
           />
 
-          <motion.div
+          <m.div
             ref={panelRef}
             role="dialog"
             aria-modal="true"
@@ -160,7 +161,7 @@ export default function Modal({
                 {footer}
               </footer>
             )}
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>,

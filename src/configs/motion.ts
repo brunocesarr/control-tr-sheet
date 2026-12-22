@@ -35,6 +35,26 @@ export const listItem: Variants = {
   visible: { opacity: 1, y: 0, transition: easeOut },
 };
 
+/**
+ * Table rows / mobile cards. Pass the row index as `custom`.
+ *
+ * `listContainer` staggers every child by 45ms, so the 100th row of a page
+ * appeared ~4.5s after a page change. Here only the first rows are staggered
+ * and everything below the fold settles together within ~0.5s.
+ */
+const MAX_STAGGERED_ROWS = 10;
+
+export const rowContainer: Variants = { hidden: {}, visible: {} };
+
+export const rowItem: Variants = {
+  hidden: { opacity: 0, y: 8 },
+  visible: (index: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { ...easeOut, delay: Math.min(index, MAX_STAGGERED_ROWS) * 0.025 },
+  }),
+};
+
 export const overlayVariants: Variants = {
   hidden: { opacity: 0, backdropFilter: 'blur(0px)' },
   visible: { opacity: 1, backdropFilter: 'blur(6px)', transition: easeOut },

@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useContext, useMemo, useState } from 'react';
 import {
   MdAlternateEmail,
@@ -190,7 +191,7 @@ export default function ProfilePage() {
         <Tabs scope="profile" tabs={TABS} active={tab} onChange={setTab} />
 
         <AnimatePresence mode="wait">
-          <motion.div
+          <m.div
             key={tab}
             id={`profile-panel-${tab}`}
             role="tabpanel"
@@ -234,16 +235,16 @@ export default function ProfilePage() {
 
                       <AnimatePresence mode="wait" initial={false}>
                         {!isNameValid ? (
-                          <motion.p
+                          <m.p
                             key="error"
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: 'auto' }}
                             exit={{ opacity: 0, height: 0 }}
                             className="mt-1.5 overflow-hidden text-xs font-medium text-red-600">
                             Use de 2 a 60 letras. Acentos, apóstrofos e hífens são permitidos.
-                          </motion.p>
+                          </m.p>
                         ) : (
-                          <motion.p
+                          <m.p
                             key="hint"
                             id="new-name-hint"
                             initial={{ opacity: 0 }}
@@ -253,12 +254,12 @@ export default function ProfilePage() {
                             <span className="font-medium text-slate-700">
                               {loggedInUser.name || '—'}
                             </span>
-                          </motion.p>
+                          </m.p>
                         )}
                       </AnimatePresence>
                     </div>
 
-                    <motion.button
+                    <m.button
                       type="button"
                       onClick={handleNewName}
                       disabled={
@@ -267,7 +268,7 @@ export default function ProfilePage() {
                       whileTap={{ scale: 0.97 }}
                       className={`${PRIMARY} sm:mt-6`}>
                       {pendingAction === 'name' ? 'Salvando…' : 'Salvar nome'}
-                    </motion.button>
+                    </m.button>
                   </div>
                 </SettingsCard>
 
@@ -285,14 +286,14 @@ export default function ProfilePage() {
                       </span>
                     </span>
 
-                    <motion.button
+                    <m.button
                       type="button"
                       onClick={() => setOpenEmailModal(true)}
                       disabled={pendingAction !== null}
                       whileTap={{ scale: 0.97 }}
                       className={PRIMARY}>
                       Alterar e-mail
-                    </motion.button>
+                    </m.button>
                   </div>
                 </SettingsCard>
               </>
@@ -305,7 +306,7 @@ export default function ProfilePage() {
                 description="Escolha uma senha forte que você não utilize em outros serviços."
                 icon={MdLockOutline}
                 footer={
-                  <motion.button
+                  <m.button
                     type="button"
                     onClick={handleNewPassword}
                     disabled={
@@ -314,7 +315,7 @@ export default function ProfilePage() {
                     whileTap={{ scale: 0.97 }}
                     className={PRIMARY}>
                     {pendingAction === 'password' ? 'Salvando…' : 'Alterar senha'}
-                  </motion.button>
+                  </m.button>
                 }>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -381,7 +382,7 @@ export default function ProfilePage() {
 
                 <AnimatePresence>
                   {newPassword.length > 0 && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
@@ -389,7 +390,7 @@ export default function ProfilePage() {
                       <div className="pt-4">
                         <PasswordStrength rules={passwordRules} />
                       </div>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </SettingsCard>
@@ -417,17 +418,17 @@ export default function ProfilePage() {
                   </li>
                 </ul>
 
-                <motion.button
+                <m.button
                   type="button"
                   onClick={() => setOpenDeactivateModal(true)}
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.97 }}
                   className="mt-4 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-500">
                   Desativar minha conta
-                </motion.button>
+                </m.button>
               </SettingsCard>
             )}
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       </Container>
 

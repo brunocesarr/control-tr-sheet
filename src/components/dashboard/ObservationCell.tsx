@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { MdAddCircleOutline, MdEditNote } from 'react-icons/md';
 
 interface ObservationCellProps {
@@ -28,7 +28,7 @@ export default function ObservationCell({
   const hasValue = Boolean(observations && observations.trim().length > 0);
 
   return (
-    <motion.button
+    <m.button
       type="button"
       onClick={onEdit}
       disabled={disabled}
@@ -62,6 +62,6 @@ export default function ObservationCell({
           </span>
         </>
       )}
-    </motion.button>
+    </m.button>
   );
 }

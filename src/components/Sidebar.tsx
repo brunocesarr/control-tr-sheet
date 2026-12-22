@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useCallback, useContext, useRef, useState } from 'react';
 import {
   MdChevronLeft,
@@ -84,14 +85,14 @@ export default function Sidebar() {
         <MdTableChart aria-hidden className="text-lg" />
       </span>
       {!collapsed && (
-        <motion.span
+        <m.span
           initial={{ opacity: 0, x: -6 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.18 }}
           className="min-w-0">
           <span className="block truncate text-sm font-semibold text-white">Controle de ITR</span>
           <span className="block truncate text-[11px] text-slate-400">Painel administrativo</span>
-        </motion.span>
+        </m.span>
       )}
     </div>
   );
@@ -113,11 +114,11 @@ export default function Sidebar() {
   return (
     <>
       {/* ── Desktop rail ──────────────────────────────────────────────── */}
-      <motion.aside
+      <m.aside
         animate={{ width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
         transition={springPanel}
         style={{ width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
-        className="sticky top-0 hidden h-screen shrink-0 flex-col border-r border-white/5 bg-gradient-to-b from-rail-900 to-rail-800 sm:flex">
+        className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-white/5 bg-gradient-to-b from-rail-900 to-rail-800 lg:flex">
         {brand}
 
         <SidebarNav groups={groups} collapsed={collapsed} instanceId="rail" />
@@ -134,7 +135,7 @@ export default function Sidebar() {
         />
 
         {/* Collapse handle straddles the border, the way editors do it. */}
-        <motion.button
+        <m.button
           type="button"
           onClick={toggleCollapsed}
           aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
@@ -144,14 +145,14 @@ export default function Sidebar() {
           transition={springSnap}
           className="absolute top-20 -right-3 z-20 grid size-6 place-items-center rounded-full border border-white/10 bg-slate-800 text-slate-300 shadow-md focus-ring transition-colors hover:bg-slate-700 hover:text-white">
           {collapsed ? <MdChevronRight aria-hidden /> : <MdChevronLeft aria-hidden />}
-        </motion.button>
-      </motion.aside>
+        </m.button>
+      </m.aside>
 
       {/* ── Mobile drawer ─────────────────────────────────────────────── */}
       <AnimatePresence>
         {mobileOpen && (
-          <div className="fixed inset-0 z-50 flex sm:hidden">
-            <motion.div
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <m.div
               role="presentation"
               onClick={() => setMobileOpen(false)}
               initial={{ opacity: 0 }}
@@ -161,7 +162,7 @@ export default function Sidebar() {
               className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
             />
 
-            <motion.aside
+            <m.aside
               ref={drawerRef}
               role="dialog"
               aria-modal="true"
@@ -213,7 +214,7 @@ export default function Sidebar() {
                 aria-hidden
                 className="absolute top-1/2 right-1 h-10 w-1 -translate-y-1/2 rounded-full bg-white/10"
               />
-            </motion.aside>
+            </m.aside>
           </div>
         )}
       </AnimatePresence>

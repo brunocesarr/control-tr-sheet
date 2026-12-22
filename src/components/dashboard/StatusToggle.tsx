@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 
 import { springSnap } from '@/helpers/motion';
 
@@ -26,7 +26,7 @@ export default function StatusToggle({
   onToggle,
 }: StatusToggleProps) {
   return (
-    <motion.button
+    <m.button
       type="button"
       role="switch"
       aria-checked={hasDone}
@@ -35,20 +35,21 @@ export default function StatusToggle({
       disabled={disabled}
       whileTap={disabled ? undefined : { scale: 0.95 }}
       transition={springSnap}
-      className="group inline-flex items-center gap-2 rounded-md focus-ring disabled:cursor-not-allowed disabled:opacity-50">
-      <motion.span
+      // p-1.5 / -m-1.5: a ~32px hit area (was 20px) without moving the layout.
+      className="group -m-1.5 inline-flex items-center gap-2 rounded-md p-1.5 focus-ring disabled:cursor-not-allowed disabled:opacity-50">
+      <m.span
         animate={{ backgroundColor: hasDone ? '#10b981' : '#cbd5e1' }}
         transition={{ duration: 0.2 }}
         className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full px-[3px] group-hover:brightness-95">
-        <motion.span
+        <m.span
           layout
           transition={springSnap}
           style={{ marginLeft: hasDone ? 'auto' : 0 }}
           className="block size-3.5 rounded-full bg-white shadow-sm"
         />
-      </motion.span>
+      </m.span>
 
-      <motion.span
+      <m.span
         key={label}
         initial={{ opacity: 0, y: -3 }}
         animate={{ opacity: 1, y: 0 }}
@@ -57,7 +58,7 @@ export default function StatusToggle({
           hasDone ? 'text-emerald-700' : 'text-slate-500'
         }`}>
         {label}
-      </motion.span>
-    </motion.button>
+      </m.span>
+    </m.button>
   );
 }

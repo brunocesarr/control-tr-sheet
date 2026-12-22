@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import type { ReactNode } from 'react';
 
 import { listItem } from '@/configs/motion';
@@ -30,7 +30,7 @@ export default function SettingsCard({
   const isDanger = tone === 'danger';
 
   return (
-    <motion.section
+    <m.section
       variants={listItem}
       className={`overflow-hidden rounded-2xl border shadow-card ${
         isDanger ? 'border-red-200 bg-red-50/50' : 'border-slate-200 bg-white'
@@ -66,6 +66,6 @@ export default function SettingsCard({
           {footer}
         </footer>
       )}
-    </motion.section>
+    </m.section>
   );
 }

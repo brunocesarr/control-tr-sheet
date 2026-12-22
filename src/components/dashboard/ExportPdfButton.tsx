@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useContext } from 'react';
 import { MdPictureAsPdf } from 'react-icons/md';
 
@@ -44,7 +44,7 @@ export default function ExportPdfButton({
 
   return (
     <>
-      <motion.button
+      <m.button
         type="button"
         onClick={handleClick}
         disabled={disabled || isGenerating || count === 0}
@@ -66,7 +66,7 @@ export default function ExportPdfButton({
             <MdPictureAsPdf aria-hidden className="text-base" /> PDF
           </>
         )}
-      </motion.button>
+      </m.button>
 
       <AlertModal
         open={error !== null}

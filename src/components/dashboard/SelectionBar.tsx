@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useContext, useState } from 'react';
 import { MdClose, MdDoneAll, MdRemoveDone } from 'react-icons/md';
 
@@ -28,7 +29,7 @@ export default function SelectionBar() {
     <>
       <AnimatePresence>
         {count > 0 && (
-          <motion.div
+          <m.div
             role="status"
             initial={{ opacity: 0, y: 28, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -37,14 +38,14 @@ export default function SelectionBar() {
             className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4 sm:bottom-6">
             <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/95 px-3 py-2.5 shadow-overlay backdrop-blur-md sm:px-4">
               <span className="flex items-center gap-2 pl-1 text-sm font-medium text-white">
-                <motion.span
+                <m.span
                   key={count}
                   initial={{ scale: 0.6, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={springSnap}
                   className="grid size-6 place-items-center rounded-full bg-emerald-500 text-xs font-bold text-white tabular-nums">
                   {count}
-                </motion.span>
+                </m.span>
                 <span className="hidden sm:inline">
                   {pluralise(count, 'registro selecionado', 'registros selecionados')}
                 </span>
@@ -53,7 +54,7 @@ export default function SelectionBar() {
               <span aria-hidden className="hidden h-6 w-px bg-white/10 sm:block" />
 
               <div className="flex flex-wrap items-center gap-2">
-                <motion.button
+                <m.button
                   type="button"
                   whileTap={{ scale: 0.96 }}
                   transition={springSnap}
@@ -61,9 +62,9 @@ export default function SelectionBar() {
                   disabled={isMutating}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white focus-ring transition hover:bg-emerald-500 disabled:opacity-50">
                   <MdDoneAll aria-hidden /> Marcar entregue
-                </motion.button>
+                </m.button>
 
-                <motion.button
+                <m.button
                   type="button"
                   whileTap={{ scale: 0.96 }}
                   transition={springSnap}
@@ -71,7 +72,7 @@ export default function SelectionBar() {
                   disabled={isMutating}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-amber-200 focus-ring transition hover:bg-white/10 disabled:opacity-50">
                   <MdRemoveDone aria-hidden /> Marcar pendente
-                </motion.button>
+                </m.button>
 
                 <ExportPdfButton rows={selectedRows} variant="selection" />
 
@@ -84,7 +85,7 @@ export default function SelectionBar() {
                 </button>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 

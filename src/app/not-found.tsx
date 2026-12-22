@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-900 px-6 text-center">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-slate-900 px-6 text-center">
       <p id="not-found-code" className="text-sm font-medium text-emerald-400">
         404
       </p>

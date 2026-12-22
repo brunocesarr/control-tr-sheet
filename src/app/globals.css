@@ -32,22 +32,39 @@
   --shadow-card-hover: 0 2px 4px oklch(0% 0 0 / 6%), 0 16px 32px -12px oklch(0% 0 0 / 18%);
   --shadow-overlay: 0 32px 64px -16px oklch(0% 0 0 / 35%);
 
-  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-card: 1rem;
 
-  --animate-shimmer: shimmer 2s var(--ease-out-quint) infinite;
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Used by .animate-sheen. It was referenced but never defined, which made
+     the whole `animation` declaration invalid: the sheen never ran. */
+  --ease-out-soft: cubic-bezier(0.33, 1, 0.68, 1);
+
+  /* "Up to date" dot in SyncIndicator. The keyframes were missing, so the
+     class compiled but did nothing. (--animate-shimmer was removed: it had no
+     keyframes and no users.) */
   --animate-pulse-ring: pulse-ring 2s ease-out infinite;
+
+  @keyframes pulse-ring {
+    0% {
+      box-shadow: 0 0 0 0 oklch(69.6% 0.17 162.48 / 0.55);
+    }
+    70%,
+    100% {
+      box-shadow: 0 0 0 6px oklch(69.6% 0.17 162.48 / 0);
+    }
+  }
 }
 
+/*
+ * Light only. A `prefers-color-scheme: dark` block used to swap just these two
+ * variables while every surface stayed hard-coded white/slate, so dark-mode
+ * users got a near-black page behind white cards. `color-scheme: light` also
+ * keeps native controls (selects, scrollbars, date pickers) light to match.
+ */
 :root {
+  color-scheme: light;
   --background: #ffffff;
   --foreground: #0f172a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
@@ -94,17 +111,20 @@ body {
   }
 }
 
-/* Sheen used by the progress bar. Paused under reduced-motion. */
+/* Sheen used by the progress bar. Paused under reduced-motion.
+   The element starts at left:-100% and is half the bar wide, so it must travel
+   400% of its own width to cross the whole bar (200% stopped mid-way). */
 @keyframes sheen {
   100% {
-    transform: translateX(200%);
+    transform: translateX(400%);
   }
 }
 .animate-sheen {
   animation: sheen 2.4s var(--ease-out-soft) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheen {
+  .animate-sheen,
+  .animate-pulse-ring {
     animation: none;
   }
 }

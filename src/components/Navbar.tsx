@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 
 import SidebarTrigger from '@/components/sidebar/SidebarTrigger';
 import { fadeInUp } from '@/configs/motion';
@@ -37,28 +37,24 @@ export default function Navbar({ children, eyebrow, actions }: INavbarProps) {
       <div className="relative flex items-center gap-3 px-4 py-3.5 sm:px-6">
         <SidebarTrigger />
 
-        <motion.div
-          variants={fadeInUp}
-          initial="hidden"
-          animate="visible"
-          className="min-w-0 flex-1">
+        <m.div variants={fadeInUp} initial="hidden" animate="visible" className="min-w-0 flex-1">
           {eyebrow && (
             <span className="block text-[10px] font-semibold tracking-[0.14em] text-slate-400 uppercase">
               {eyebrow}
             </span>
           )}
           <h1 className="truncate text-lg font-semibold text-white sm:text-xl">{children}</h1>
-        </motion.div>
+        </m.div>
 
         {actions && (
-          <motion.div
+          <m.div
             variants={fadeInUp}
             initial="hidden"
             animate="visible"
             transition={{ delay: 0.05 }}
             className="flex shrink-0 items-center gap-2">
             {actions}
-          </motion.div>
+          </m.div>
         )}
       </div>
 

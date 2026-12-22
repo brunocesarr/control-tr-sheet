@@ -22,7 +22,7 @@ interface SheetRowCardProps {
  * Mobile presentation of a row.
  *
  * The table needs min-w-[900px] for six columns, which forced horizontal
- * scrolling on phones. This renders below `md` instead.
+ * scrolling on phones and tablets. This renders below `lg` instead.
  */
 export default function SheetRowCard({
   row,
@@ -42,19 +42,27 @@ export default function SheetRowCard({
         isSelected ? 'bg-emerald-50/60' : 'bg-white'
       }`}>
       <div className="flex items-start gap-3">
-        <input
-          type="checkbox"
-          checked={isSelected}
-          onChange={onToggleSelect}
-          aria-label={`Selecionar ${row.name}`}
-          className="mt-1 size-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-        />
+        {/* The label pads the 20px box to a ~40px touch target (it was 16px). */}
+        <label className="-m-2.5 flex shrink-0 cursor-pointer p-2.5">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={onToggleSelect}
+            aria-label={`Selecionar ${row.name}`}
+            className="size-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+          />
+        </label>
 
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold text-slate-900">{row.name || '—'}</h3>
+          {/* Full width, up to two lines. The status toggle used to share this
+              row, which cut most names to ~12 characters on 320–390px phones. */}
+          <h3 className="line-clamp-2 text-sm leading-snug font-semibold text-slate-900">
+            {row.name || '—'}
+          </h3>
 
-          {/* flex-wrap: a masked CNPJ plus two badges overflows 360px viewports. */}
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          {/* flex-wrap: a masked CNPJ plus two badges overflows 360px viewports.
+              The toggle sits at the end (ml-auto) and wraps last if needed. */}
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <span className="font-mono text-xs text-slate-600">
               {row.cpf ? formatDocument(row.cpf) : '—'}
             </span>
@@ -81,8 +89,8 @@ export default function SheetRowCard({
               <button
                 type="button"
                 onClick={() => onCopy(row.cpf, documentKey)}
-                aria-label="Copiar documento"
-                className="rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+                aria-label={`Copiar documento de ${row.name}`}
+                className="-my-1 rounded-md p-2 text-slate-500 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-700">
                 {copiedKey === documentKey ? (
                   <MdCheck aria-hidden className="text-emerald-600" />
                 ) : (
@@ -90,19 +98,21 @@ export default function SheetRowCard({
                 )}
               </button>
             )}
+
+            <span className="ml-auto">
+              <StatusToggle
+                hasDone={row.hasDone}
+                label={row.hasDone ? 'Entregue' : 'Pendente'}
+                name={row.name}
+                disabled={isMutating}
+                onToggle={onToggleStatus}
+              />
+            </span>
           </div>
         </div>
-
-        <StatusToggle
-          hasDone={row.hasDone}
-          label={row.hasDone ? 'Entregue' : 'Pendente'}
-          name={row.name}
-          disabled={isMutating}
-          onToggle={onToggleStatus}
-        />
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 pl-7 text-xs">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 pl-8 text-xs">
         <div className="min-w-0">
           <dt className="font-medium tracking-wide text-slate-400 uppercase">CIB</dt>
           <dd className="truncate text-slate-700">{row.cib || '—'}</dd>

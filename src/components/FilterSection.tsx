@@ -1,12 +1,18 @@
 'use client';
 
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useCallback, useContext, useRef, useState } from 'react';
 import { MdDownload, MdOutlineFilterAltOff, MdRefresh, MdSearch } from 'react-icons/md';
 
 import { ConfirmModal } from '@/components/CustomModals';
 import { springSnappy } from '@/configs/motion';
-import { PAGE_SIZE_OPTIONS, SheetContext, type StatusFilter } from '@/contexts/useSheetContext';
+import {
+  PAGE_SIZE_OPTIONS,
+  SheetContext,
+  SheetSearchContext,
+  type StatusFilter,
+} from '@/contexts/useSheetContext';
 import { buildCsvFilename, downloadCsv, rowsToCsv } from '@/helpers/csv';
 import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
 
@@ -25,7 +31,8 @@ const GHOST_BUTTON =
 export default function FilterSection() {
   const {
     filter,
-    setFilter,
+    setStatusFilter,
+    setPageSize,
     resetFilter,
     hasActiveFilter,
     updateAllToNoDeliveryStatus,
@@ -36,12 +43,15 @@ export default function FilterSection() {
     totalRows,
   } = useContext(SheetContext);
 
+  // The raw keyword updates at keystroke speed; only this input reads it.
+  const { keyword, setKeyword } = useContext(SheetSearchContext);
+
   const [openConfirmModal, setOpenConfirmModal] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   /**
-   * `filter.keyword` is the single source of truth — no local draft, no timer.
-   * The context defers the expensive re-filter, so typing stays responsive.
+   * The input is controlled by SheetSearchContext (no local draft, no timer).
+   * The provider defers the expensive re-filter, so typing stays responsive.
    */
   const focusSearch = useCallback((event: KeyboardEvent) => {
     event.preventDefault();
@@ -62,7 +72,9 @@ export default function FilterSection() {
   }, [response]);
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-card lg:flex-row lg:items-end lg:justify-between">
+    // Filters and actions share one row only from `2xl`. Below it (next to the
+    // 264px sidebar) that row squeezed the search box to a few characters.
+    <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-card 2xl:flex-row 2xl:items-end 2xl:justify-between">
       <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex flex-1 flex-col gap-1.5 text-sm text-slate-700">
           <span className="text-xs font-semibold">Buscar</span>
@@ -74,12 +86,12 @@ export default function FilterSection() {
             <input
               ref={searchRef}
               type="search"
-              value={filter.keyword}
-              onChange={(event) => setFilter({ ...filter, keyword: event.target.value })}
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
               placeholder="Nome, CPF/CNPJ, CIB, imóvel ou observação…"
               className={`${FIELD} w-full pr-14 pl-10`}
             />
-            {!filter.keyword && (
+            {!keyword && (
               <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 sm:block">
                 /
               </kbd>
@@ -91,9 +103,7 @@ export default function FilterSection() {
           <span className="text-xs font-semibold">Status</span>
           <select
             value={filter.status}
-            onChange={(event) =>
-              setFilter({ ...filter, status: event.target.value as StatusFilter })
-            }
+            onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
             className={FIELD}>
             {STATUS_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -107,7 +117,7 @@ export default function FilterSection() {
           <span className="text-xs font-semibold">Por página</span>
           <select
             value={filter.pageSize}
-            onChange={(event) => setFilter({ ...filter, pageSize: Number(event.target.value) })}
+            onChange={(event) => setPageSize(Number(event.target.value))}
             className={FIELD}>
             {PAGE_SIZE_OPTIONS.map((size) => (
               <option key={size} value={size}>
@@ -119,13 +129,13 @@ export default function FilterSection() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="tabular mr-auto rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-500 lg:mr-1">
+        <span className="mr-auto rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-500 tabular-nums 2xl:mr-1">
           {response.length} de {totalRows}
         </span>
 
         <AnimatePresence initial={false}>
           {hasActiveFilter && (
-            <motion.button
+            <m.button
               key="clear-filter"
               type="button"
               onClick={resetFilter}
@@ -135,11 +145,11 @@ export default function FilterSection() {
               transition={springSnappy}
               className={`${GHOST_BUTTON} overflow-hidden whitespace-nowrap`}>
               <MdOutlineFilterAltOff aria-hidden /> Limpar
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
-        <motion.button
+        <m.button
           type="button"
           onClick={handleExport}
           disabled={response.length === 0}
@@ -148,27 +158,27 @@ export default function FilterSection() {
           title="Exporta os registros filtrados em CSV (compatível com Excel pt-BR)"
           className={GHOST_BUTTON}>
           <MdDownload aria-hidden /> CSV
-        </motion.button>
+        </m.button>
 
-        <motion.button
+        <m.button
           type="button"
           onClick={() => refetch()}
           disabled={isFetching}
           whileHover={{ y: -1 }}
           whileTap={{ scale: 0.97 }}
           className={GHOST_BUTTON}>
-          <motion.span
+          <m.span
             animate={isFetching ? { rotate: 360 } : { rotate: 0 }}
             transition={
               isFetching ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.2 }
             }
             className="flex">
             <MdRefresh aria-hidden />
-          </motion.span>
+          </m.span>
           Atualizar
-        </motion.button>
+        </m.button>
 
-        <motion.button
+        <m.button
           type="button"
           onClick={() => setOpenConfirmModal(true)}
           disabled={isMutating}
@@ -176,7 +186,7 @@ export default function FilterSection() {
           whileTap={{ scale: 0.97 }}
           className="rounded-xl bg-red-600 px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50">
           Zerar temporada
-        </motion.button>
+        </m.button>
       </div>
 
       {/*

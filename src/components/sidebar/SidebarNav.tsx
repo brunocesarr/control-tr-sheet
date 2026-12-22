@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ElementType } from 'react';
@@ -39,7 +39,7 @@ export default function SidebarNav({ groups, collapsed, instanceId, onNavigate }
   const pathname = usePathname();
 
   return (
-    <motion.nav
+    <m.nav
       variants={staggerParent(0.04)}
       initial="hidden"
       animate="visible"
@@ -51,11 +51,11 @@ export default function SidebarNav({ groups, collapsed, instanceId, onNavigate }
           {collapsed ? (
             <span aria-hidden className="mx-auto my-1 h-px w-6 bg-white/10" />
           ) : (
-            <motion.span
+            <m.span
               variants={fadeUp}
               className="px-3 pb-1 text-[10px] font-semibold tracking-[0.12em] text-slate-500 uppercase">
               {group.title}
-            </motion.span>
+            </m.span>
           )}
 
           {group.items.map((item) => {
@@ -67,14 +67,14 @@ export default function SidebarNav({ groups, collapsed, instanceId, onNavigate }
                 {/* Active background is a shared layout element: navigating
                     slides it between items instead of cross-fading two blocks. */}
                 {isActive && (
-                  <motion.span
+                  <m.span
                     layoutId={`${instanceId}-active`}
                     transition={springSnap}
                     className="absolute inset-0 rounded-lg bg-white/10 ring-1 ring-white/10 ring-inset"
                   />
                 )}
                 {isActive && (
-                  <motion.span
+                  <m.span
                     layoutId={`${instanceId}-active-bar`}
                     transition={springSnap}
                     className="absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r-full bg-emerald-400"
@@ -89,13 +89,13 @@ export default function SidebarNav({ groups, collapsed, instanceId, onNavigate }
                 />
 
                 {!collapsed && (
-                  <motion.span
+                  <m.span
                     initial={{ opacity: 0, x: -4 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 0.15 }}
                     className="relative z-10 flex-1 truncate text-left">
                     {label}
-                  </motion.span>
+                  </m.span>
                 )}
 
                 {!collapsed && badge && (
@@ -115,7 +115,7 @@ export default function SidebarNav({ groups, collapsed, instanceId, onNavigate }
             }`;
 
             return (
-              <motion.div key={href} variants={fadeUp}>
+              <m.div key={href} variants={fadeUp}>
                 <Tooltip label={disabled ? (disabledReason ?? label) : label} enabled={collapsed}>
                   {disabled ? (
                     <span
@@ -136,11 +136,11 @@ export default function SidebarNav({ groups, collapsed, instanceId, onNavigate }
                     </Link>
                   )}
                 </Tooltip>
-              </motion.div>
+              </m.div>
             );
           })}
         </div>
       ))}
-    </motion.nav>
+    </m.nav>
   );
 }

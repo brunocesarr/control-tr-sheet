@@ -1,6 +1,7 @@
 'use client';
 
-import { useSpring, useTransform, motion } from 'motion/react';
+import { useSpring, useTransform } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useEffect } from 'react';
 
 interface AnimatedNumberProps {
@@ -26,7 +27,7 @@ export default function AnimatedNumber({ value, className = '', suffix }: Animat
 
   return (
     <span className={className}>
-      <motion.span>{display}</motion.span>
+      <m.span>{display}</m.span>
       {suffix}
     </span>
   );

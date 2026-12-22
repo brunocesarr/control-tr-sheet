@@ -42,54 +42,67 @@ export default function Pagination({
   const firstItem = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastItem = Math.min(page * pageSize, totalItems);
 
+  /** Shared by prev/next: 40px targets on touch screens, 32px from `sm`. */
+  const arrowClass =
+    'grid size-10 place-items-center rounded-lg text-slate-600 focus-ring transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-40 sm:size-8';
+
   return (
     <nav
       aria-label="Paginação"
-      className="flex flex-col items-center justify-between gap-3 border-t border-gray-200 bg-white px-4 py-3 sm:flex-row">
-      <p className="text-xs text-gray-600">
-        Mostrando <span className="font-medium">{firstItem}</span>–
-        <span className="font-medium">{lastItem}</span> de{' '}
-        <span className="font-medium">{totalItems}</span>
+      className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row">
+      <p className="text-xs text-slate-600 tabular-nums">
+        Mostrando <span className="font-medium text-slate-900">{firstItem}</span>–
+        <span className="font-medium text-slate-900">{lastItem}</span> de{' '}
+        <span className="font-medium text-slate-900">{totalItems}</span>
       </p>
 
-      <div className="flex items-center gap-1">
+      <div className="flex w-full items-center justify-between gap-1 sm:w-auto sm:justify-end">
         <button
           type="button"
           onClick={() => changePage(page - 1)}
           disabled={page <= 1}
           aria-label="Página anterior"
-          className="rounded-md p-2 text-gray-600 hover:bg-gray-100 disabled:opacity-40">
-          <MdChevronLeft aria-hidden />
+          className={arrowClass}>
+          <MdChevronLeft aria-hidden className="text-lg" />
         </button>
 
-        {tokens.map((token, index) =>
-          token === ELLIPSIS ? (
-            <span key={`ellipsis-${index}`} className="px-2 text-gray-400">
-              {ELLIPSIS}
-            </span>
-          ) : (
-            <button
-              key={token}
-              type="button"
-              onClick={() => changePage(token)}
-              aria-current={token === page ? 'page' : undefined}
-              className={`min-w-9 rounded-md px-3 py-1.5 text-sm transition ${
-                token === page
-                  ? 'bg-slate-900 font-medium text-white'
-                  : 'text-gray-700 hover:bg-gray-100'
-              }`}>
-              {token}
-            </button>
-          )
-        )}
+        {/* Phones: up to 7 page buttons plus arrows needed ~330px and overflowed
+            320–360px screens. A compact counter replaces them below `sm`. */}
+        <span className="text-sm text-slate-600 tabular-nums sm:hidden" aria-live="polite">
+          Página <span className="font-semibold text-slate-900">{page}</span> de {totalPages}
+        </span>
+
+        <div className="hidden items-center gap-1 sm:flex">
+          {tokens.map((token, index) =>
+            token === ELLIPSIS ? (
+              <span key={`ellipsis-${index}`} aria-hidden className="px-1.5 text-slate-400">
+                {ELLIPSIS}
+              </span>
+            ) : (
+              <button
+                key={token}
+                type="button"
+                onClick={() => changePage(token)}
+                aria-label={`Página ${token}`}
+                aria-current={token === page ? 'page' : undefined}
+                className={`h-8 min-w-8 rounded-lg px-2 text-sm tabular-nums focus-ring transition-colors ${
+                  token === page
+                    ? 'bg-slate-900 font-medium text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}>
+                {token}
+              </button>
+            )
+          )}
+        </div>
 
         <button
           type="button"
           onClick={() => changePage(page + 1)}
           disabled={page >= totalPages}
           aria-label="Próxima página"
-          className="rounded-md p-2 text-gray-600 hover:bg-gray-100 disabled:opacity-40">
-          <MdChevronRight aria-hidden />
+          className={arrowClass}>
+          <MdChevronRight aria-hidden className="text-lg" />
         </button>
       </div>
     </nav>

@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useCallback, useState } from 'react';
 import {
   MdCheckCircle,
@@ -34,13 +34,13 @@ function VariantIcon({ variant }: { variant: Variant }) {
   const { icon: Icon, wrap } = VARIANTS[variant];
 
   return (
-    <motion.span
+    <m.span
       variants={iconPop}
       initial="hidden"
       animate="visible"
       className={`grid size-12 place-items-center rounded-full ${wrap}`}>
       <Icon aria-hidden className="text-2xl" />
-    </motion.span>
+    </m.span>
   );
 }
 
@@ -71,13 +71,13 @@ export function AlertModal({
       icon={<VariantIcon variant={variant} />}
       title={title}
       description={errorMessage}>
-      <motion.button
+      <m.button
         type="button"
         onClick={() => setOpen(false)}
         whileTap={{ scale: 0.97 }}
         className={`${BASE_BUTTON} bg-slate-900 text-white hover:bg-slate-800`}>
         Entendi
-      </motion.button>
+      </m.button>
     </Modal>
   );
 }
@@ -167,12 +167,12 @@ export function ConfirmModal({
       )}
 
       {failure && (
-        <motion.p
+        <m.p
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
           className="rounded-lg bg-red-50 px-3 py-2 text-left text-xs font-medium text-red-700">
           {failure}
-        </motion.p>
+        </m.p>
       )}
 
       <div className="flex gap-3">
@@ -183,7 +183,7 @@ export function ConfirmModal({
           className={`${BASE_BUTTON} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
           {cancelLabel}
         </button>
-        <motion.button
+        <m.button
           type="button"
           onClick={handleConfirm}
           disabled={isSubmitting || !unlocked}
@@ -199,7 +199,7 @@ export function ConfirmModal({
           ) : (
             confirmLabel
           )}
-        </motion.button>
+        </m.button>
       </div>
     </Modal>
   );
@@ -273,12 +273,12 @@ export function NewEmailModal({ open, setOpen, confirmAction }: NewEmailModalPro
             }`}
           />
           {emailLooksWrong && (
-            <motion.span
+            <m.span
               initial={{ opacity: 0, y: -3 }}
               animate={{ opacity: 1, y: 0 }}
               className="text-xs font-medium text-red-600">
               Informe um endereço de e-mail válido.
-            </motion.span>
+            </m.span>
           )}
         </label>
 
@@ -303,14 +303,14 @@ export function NewEmailModal({ open, setOpen, confirmAction }: NewEmailModalPro
           </span>
         </label>
 
-        <motion.button
+        <m.button
           type="button"
           onClick={handleConfirm}
           disabled={!isValidInputs || isSubmitting}
           whileTap={{ scale: 0.97 }}
           className={`${BASE_BUTTON} bg-emerald-600 text-white hover:bg-emerald-500`}>
           {isSubmitting ? 'Salvando…' : 'Salvar'}
-        </motion.button>
+        </m.button>
       </div>
     </Modal>
   );
@@ -342,12 +342,9 @@ export function ShortcutsModal({
       title="Atalhos de teclado"
       description="Acelere as tarefas repetitivas do dia a dia."
       icon={<VariantIcon variant="info" />}>
-      <motion.ul
-        initial="hidden"
-        animate="visible"
-        className="flex flex-col divide-y divide-slate-100">
+      <m.ul initial="hidden" animate="visible" className="flex flex-col divide-y divide-slate-100">
         {SHORTCUTS.map((shortcut) => (
-          <motion.li
+          <m.li
             key={shortcut.description}
             variants={fadeUp}
             className="flex items-center justify-between gap-4 py-2.5">
@@ -361,9 +358,9 @@ export function ShortcutsModal({
                 </kbd>
               ))}
             </span>
-          </motion.li>
+          </m.li>
         ))}
-      </motion.ul>
+      </m.ul>
     </Modal>
   );
 }

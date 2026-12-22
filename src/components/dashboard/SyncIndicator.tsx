@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useContext } from 'react';
 import { MdRefresh } from 'react-icons/md';
 
@@ -35,7 +35,7 @@ export default function SyncIndicator() {
     : `Atualizado ${formatRelativeTime(dataUpdatedAt, now)}`;
 
   return (
-    <motion.button
+    <m.button
       type="button"
       onClick={() => refetch()}
       disabled={isFetching}
@@ -47,14 +47,14 @@ export default function SyncIndicator() {
           ? 'border-amber-400/30 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
           : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
       }`}>
-      <motion.span
+      <m.span
         animate={isFetching ? { rotate: 360 } : { rotate: 0 }}
         transition={
           isFetching ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.2 }
         }
         className="flex">
         <MdRefresh aria-hidden className="text-base" />
-      </motion.span>
+      </m.span>
 
       {/* Label hides on phones; the status dot still communicates state. */}
       <span className="hidden sm:inline">{label}</span>
@@ -73,6 +73,6 @@ export default function SyncIndicator() {
       <span className="sr-only" role="status">
         {label}
       </span>
-    </motion.button>
+    </m.button>
   );
 }

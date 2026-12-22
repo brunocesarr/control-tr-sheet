@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useContext } from 'react';
 import {
   MdCheckCircleOutline,
@@ -26,7 +26,7 @@ interface StatCard {
 }
 
 export default function StatsOverview() {
-  const { stats, isLoading, filter, setFilter } = useContext(SheetContext);
+  const { stats, isLoading, filter, setStatusFilter } = useContext(SheetContext);
 
   const cards: StatCard[] = [
     {
@@ -86,7 +86,7 @@ export default function StatsOverview() {
   ].filter((segment) => segment.value > 0);
 
   return (
-    <motion.section
+    <m.section
       aria-label="Resumo"
       variants={staggerParent(0.06)}
       initial="hidden"
@@ -99,30 +99,33 @@ export default function StatsOverview() {
           const share = stats.total > 0 ? Math.round((card.value / stats.total) * 100) : 0;
 
           return (
-            <motion.button
+            <m.button
               key={card.key}
               type="button"
               variants={fadeUp}
               whileHover={{ y: -3 }}
               whileTap={{ scale: 0.985 }}
               transition={springSnap}
-              onClick={() => setFilter({ ...filter, status: card.filter })}
+              onClick={() => setStatusFilter(card.filter)}
               title={card.hint}
               aria-pressed={isActive}
-              className="relative flex flex-col gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 text-left shadow-card focus-ring transition-shadow hover:shadow-card-hover">
+              className="relative flex flex-col gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-card focus-ring transition-shadow hover:shadow-card-hover sm:p-4">
               {/* One shared ring travels between cards, so the eye follows the
                   active filter instead of hunting for a changed border. */}
               {isActive && (
-                <motion.span
+                <m.span
                   layoutId="stat-active-ring"
                   transition={springPanel}
                   className="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-emerald-500 ring-inset"
                 />
               )}
 
-              <div className="flex items-start gap-3">
+              {/* Phones: icon above the number. Side by side, a ~150px card left
+                  the labels truncated ("Entregu…", "CPF/CN…") and the number
+                  touching the edge on 320–390px screens. */}
+              <div className="flex flex-col items-start gap-2 sm:flex-row sm:gap-3">
                 <span
-                  className={`grid size-9 shrink-0 place-items-center rounded-lg ${card.iconWrap}`}>
+                  className={`grid size-8 shrink-0 place-items-center rounded-lg sm:size-9 ${card.iconWrap}`}>
                   <Icon aria-hidden className="text-lg" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -130,7 +133,7 @@ export default function StatsOverview() {
                     value={card.value}
                     className={`block text-2xl font-semibold tabular-nums ${card.accent}`}
                   />
-                  <span className="block truncate text-xs font-medium text-slate-500">
+                  <span className="block text-xs leading-tight font-medium text-slate-500 sm:truncate">
                     {card.label}
                   </span>
                 </span>
@@ -141,7 +144,7 @@ export default function StatsOverview() {
               {card.filter !== 'all' && stats.total > 0 && (
                 <div className="flex items-center gap-2">
                   <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-100">
-                    <motion.span
+                    <m.span
                       initial={{ width: 0 }}
                       animate={{ width: `${share}%` }}
                       transition={{ ...springPanel, delay: 0.1 }}
@@ -159,13 +162,13 @@ export default function StatsOverview() {
                   </span>
                 </div>
               )}
-            </motion.button>
+            </m.button>
           );
         })}
       </div>
 
       {/* ── Season progress ─────────────────────────────────────────────── */}
-      <motion.div
+      <m.div
         variants={fadeUp}
         className="rounded-xl border border-slate-200 bg-white p-4 shadow-card">
         <div className="mb-2.5 flex items-baseline justify-between gap-4">
@@ -187,7 +190,7 @@ export default function StatsOverview() {
           aria-label="Percentual de ITRs entregues"
           className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-slate-100">
           {segments.map((segment) => (
-            <motion.span
+            <m.span
               key={segment.key}
               initial={{ width: 0 }}
               animate={{ width: `${(segment.value / Math.max(stats.total, 1)) * 100}%` }}
@@ -200,7 +203,7 @@ export default function StatsOverview() {
                   className="animate-sheen absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent"
                 />
               )}
-            </motion.span>
+            </m.span>
           ))}
         </div>
 
@@ -222,7 +225,7 @@ export default function StatsOverview() {
             </span>
           )}
         </p>
-      </motion.div>
-    </motion.section>
+      </m.div>
+    </m.section>
   );
 }
