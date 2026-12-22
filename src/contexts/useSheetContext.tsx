@@ -5,12 +5,16 @@ import {
   createContext,
   useCallback,
   useDeferredValue,
+  useEffect,
   useMemo,
+  useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { toast } from 'react-toastify';
 
+import { buildDashboardSearch, parseDashboardQuery } from '@/helpers/dashboard-url';
 import { computeDeliveryPace, todayIso, type DeliveryPace } from '@/helpers/delivery-pace';
 import {
   buildProducerIndex,
@@ -157,6 +161,8 @@ export const SheetSearchContext = createContext<SheetSearchValue>({
   setKeyword: () => {},
 });
 
+const subscribeNever = () => () => {};
+
 export default function SheetProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
@@ -190,12 +196,20 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [deferredKeyword, status, pageSize]
   );
 
+  /**
+   * How the next URL update is recorded (see "URL sync" below): typing only
+   * replaces the address, while filter, page and producer changes add a
+   * history entry so the back button undoes them.
+   */
+  const historyMode = useRef<'push' | 'replace'>('replace');
+
   const updateKeyword = useCallback((next: string) => {
     setKeyword(next);
     setRequestedPage(1);
   }, []);
 
   const setStatusFilter = useCallback((next: StatusFilter) => {
+    historyMode.current = 'push';
     setStatus(next);
     setRequestedPage(1);
   }, []);
@@ -214,6 +228,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   );
 
   const resetFilter = useCallback(() => {
+    historyMode.current = 'push';
     setKeyword('');
     setStatus('all');
     setRequestedPage(1);
@@ -274,6 +289,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   );
 
   const focusProducer = useCallback((row: SheetRowData) => {
+    historyMode.current = 'push';
     setKeyword(formatDocument(row.cpf));
     setStatus('all');
     setRequestedPage(1);
@@ -343,7 +359,63 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   /** Derived, not stored — an out-of-range page is unrepresentable. */
   const page = Math.min(requestedPage, totalPages);
 
-  const setPage = useCallback((next: number) => setRequestedPage(Math.max(1, next)), []);
+  const setPage = useCallback((next: number) => {
+    historyMode.current = 'push';
+    setRequestedPage(Math.max(1, next));
+  }, []);
+
+  // ── URL sync ────────────────────────────────────────────────────────────
+  /**
+   * The filter lives in the address bar (?busca=…&status=…&pagina=…): links
+   * can be shared and the back button steps through filters.
+   *
+   * State → URL only after the first read and once data is loaded (the page
+   * is clamped to the real page count, which is unknown while loading).
+   * URL → state on mount and on back/forward. Writing compares with the
+   * current address first, so applying the URL never writes it back.
+   */
+  // The address only exists in the browser: null during SSR and hydration,
+  // then the real query string (no subscription: back/forward is handled by
+  // the popstate listener below).
+  const initialSearch = useSyncExternalStore(
+    subscribeNever,
+    () => window.location.search,
+    () => null
+  );
+  const [urlReady, setUrlReady] = useState(false);
+  if (initialSearch !== null && !urlReady) {
+    // Adjusting state from a value that just became available, once, during
+    // render (React's recommended alternative to setState in an effect).
+    const query = parseDashboardQuery(initialSearch);
+    setUrlReady(true);
+    setKeyword(query.keyword);
+    setStatus(query.status);
+    setRequestedPage(query.page);
+  }
+
+  useEffect(() => {
+    const applyFromUrl = () => {
+      const query = parseDashboardQuery(window.location.search);
+      setKeyword(query.keyword);
+      setStatus(query.status);
+      setRequestedPage(query.page);
+    };
+    window.addEventListener('popstate', applyFromUrl);
+    return () => window.removeEventListener('popstate', applyFromUrl);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady || isLoading) return;
+    const mode = historyMode.current;
+    historyMode.current = 'replace';
+
+    const search = buildDashboardSearch({ keyword, status, page }, window.location.search);
+    if (search === window.location.search) return;
+    const url = `${window.location.pathname}${search}${window.location.hash}`;
+    // Next.js syncs native history calls with its router (null keeps its state).
+    if (mode === 'push') window.history.pushState(null, '', url);
+    else window.history.replaceState(null, '', url);
+  }, [urlReady, isLoading, keyword, status, page]);
 
   const toggleSort = useCallback((key: SortKey) => {
     setSort((current) => nextSortState(current, key));
