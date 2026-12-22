@@ -20,3 +20,10 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
   - unrs-resolver
+
+# Explicitly NOT built. core-js (pulled in by jspdf) only prints a funding
+# banner in postinstall. Listing it here silences pnpm's "Ignored build
+# scripts" warning, which the CI step "Assert native binaries were built"
+# rightly treats as a failure for anything left undecided.
+ignoredBuiltDependencies:
+  - core-js
