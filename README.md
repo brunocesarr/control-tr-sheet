@@ -128,7 +128,7 @@ Pontos importantes:
 
 ## Começando
 
-**Pré-requisitos:** Node 20.11+, uma conta Appwrite Cloud e uma service
+**Pré-requisitos:** Node 26 (veja `.nvmrc`), uma conta Appwrite Cloud e uma service
 account do Google Cloud com a Sheets API habilitada.
 
 ```

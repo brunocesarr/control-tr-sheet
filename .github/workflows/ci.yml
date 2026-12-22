@@ -11,9 +11,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Next 16 requires >= 20.9; import.meta.dirname requires >= 20.11.
-  # 22 LTS satisfies both.
-  NODE_VERSION: '22'
+  # Keep in step with .nvmrc and package.json#engines (26.x, the current LTS
+  # and Vercel's default runtime).
+  NODE_VERSION: '26'
 
 jobs:
   quality:
