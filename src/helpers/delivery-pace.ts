@@ -141,3 +141,54 @@ export function computeDeliveryPace(
 
   return { weeks: buckets, perWeek, weeksToFinish, projectedFinish, dated };
 }
+
+export type DeadlineLevel = 'calm' | 'soon' | 'urgent' | 'overdue' | 'done';
+
+export interface DeadlineStatus {
+  /** ISO date of the deadline. */
+  deadline: string;
+  /** Whole days from today to the deadline; negative once it has passed. */
+  daysLeft: number;
+  level: DeadlineLevel;
+  /** Deliveries per week needed to clear `pending` by the deadline. */
+  neededPerWeek: number | null;
+  /** True when the current pace finishes after the deadline. */
+  behindPace: boolean;
+}
+
+/**
+ * Where the season stands against its deadline.
+ *
+ * - done: nothing pending (the deadline no longer matters)
+ * - overdue: deadline passed with records pending
+ * - urgent: 7 days or less
+ * - soon: 30 days or less, or the pace finishes after the deadline
+ * - calm: otherwise
+ */
+export function computeDeadlineStatus(
+  deadline: string,
+  pending: number,
+  pace: DeliveryPace | null,
+  today: string = todayIso()
+): DeadlineStatus {
+  const daysLeft = Math.round(
+    (Date.parse(`${deadline}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS
+  );
+  // The deadline day itself still counts as a working day.
+  const weeksLeft = Math.max(daysLeft + 1, 1) / 7;
+  const neededPerWeek = pending > 0 && daysLeft >= 0 ? Math.ceil(pending / weeksLeft) : null;
+  const behindPace =
+    pending > 0 &&
+    pace !== null &&
+    pace.dated > 0 &&
+    (pace.projectedFinish === null || pace.projectedFinish > deadline);
+
+  let level: DeadlineLevel;
+  if (pending === 0) level = 'done';
+  else if (daysLeft < 0) level = 'overdue';
+  else if (daysLeft <= 7) level = 'urgent';
+  else if (daysLeft <= 30 || behindPace) level = 'soon';
+  else level = 'calm';
+
+  return { deadline, daysLeft, level, neededPerWeek, behindPace };
+}

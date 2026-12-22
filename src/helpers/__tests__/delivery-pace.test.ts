@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  computeDeadlineStatus,
   computeDeliveryPace,
   formatIsoDate,
   isoToSheetSerial,
@@ -79,5 +80,49 @@ describe('computeDeliveryPace', () => {
 
   it('is finished when nothing is pending', () => {
     expect(computeDeliveryPace([], 0, { today }).weeksToFinish).toBe(0);
+  });
+});
+
+describe('computeDeadlineStatus', () => {
+  const today = '2026-12-22';
+  const pace = (projectedFinish: string | null, dated = 10) => ({
+    weeks: [],
+    perWeek: 10,
+    weeksToFinish: null,
+    projectedFinish,
+    dated,
+  });
+
+  it('counts days left, the deadline day included in the weekly need', () => {
+    const status = computeDeadlineStatus('2027-02-01', 60, null, today);
+    expect(status.daysLeft).toBe(41);
+    expect(status.neededPerWeek).toBe(10); // 41 days + the deadline day = 6 weeks
+    expect(status.level).toBe('calm');
+  });
+
+  it('escalates as the deadline approaches', () => {
+    expect(computeDeadlineStatus('2027-01-15', 5, null, today).level).toBe('soon');
+    expect(computeDeadlineStatus('2026-12-29', 5, null, today).level).toBe('urgent');
+    expect(computeDeadlineStatus('2026-12-22', 5, null, today).level).toBe('urgent');
+    expect(computeDeadlineStatus('2026-12-21', 5, null, today)).toMatchObject({
+      level: 'overdue',
+      daysLeft: -1,
+      neededPerWeek: null,
+    });
+  });
+
+  it('warns early when the pace finishes after the deadline', () => {
+    const late = computeDeadlineStatus('2027-03-01', 50, pace('2027-04-01'), today);
+    expect(late).toMatchObject({ level: 'soon', behindPace: true });
+    const onTime = computeDeadlineStatus('2027-03-01', 50, pace('2027-02-01'), today);
+    expect(onTime).toMatchObject({ level: 'calm', behindPace: false });
+  });
+
+  it('does not guess a pace without dated deliveries', () => {
+    expect(computeDeadlineStatus('2027-03-01', 50, pace(null, 0), today).behindPace).toBe(false);
+  });
+
+  it('is done when nothing is pending, even past the deadline', () => {
+    expect(computeDeadlineStatus('2026-12-01', 0, null, today).level).toBe('done');
   });
 });

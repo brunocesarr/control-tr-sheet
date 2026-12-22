@@ -3,6 +3,7 @@
 import * as m from 'motion/react-m';
 import { useContext } from 'react';
 
+import DeadlineNotice from '@/components/dashboard/DeadlineNotice';
 import SeasonOutlook from '@/components/dashboard/SeasonOutlook';
 import Skeleton from '@/components/Skeleton';
 import AnimatedNumber from '@/components/ui/AnimatedNumber';
@@ -122,6 +123,7 @@ export default function StatsOverview() {
         </div>
 
         <SeasonOutlook />
+        <DeadlineNotice />
       </div>
 
       {/* ── Status filter ──────────────────────────────────────────────────
