@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 
 import StatsOverview from '@/components/dashboard/StatsOverview';
 import DashboardActions from '@/components/dashboard/DashboardActions';
+import DuplicatesNotice from '@/components/dashboard/DuplicatesNotice';
+import ProducerBanner from '@/components/dashboard/ProducerBanner';
+import RecordsView from '@/components/dashboard/RecordsView';
 import SelectionBar from '@/components/dashboard/SelectionBar';
 import FilterSection from '@/components/FilterSection';
 import Navbar from '@/components/Navbar';
-import Table from '@/components/Table';
 import SheetProvider from '@/contexts/useSheetContext';
 import QueryProvider from '@/providers/QueryProvider';
 
@@ -30,9 +32,11 @@ export default function HomePage() {
           {/* Bottom padding on phones clears the floating selection bar. */}
           <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-4 pt-4 pb-24 sm:px-6 sm:pt-6 lg:pb-6">
             <StatsOverview />
+            <DuplicatesNotice />
             <FilterSection />
+            <ProducerBanner />
             <SelectionBar />
-            <Table />
+            <RecordsView />
           </div>
         </main>
       </SheetProvider>

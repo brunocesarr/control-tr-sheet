@@ -12,6 +12,10 @@ next-env.d.ts
 
 # ── Tooling ─────────────────────────────────────────────────────────────────
 coverage/
+.next-e2e/
+playwright-report/
+test-results/
+playwright/.cache/
 .eslintcache
 .vercel
 

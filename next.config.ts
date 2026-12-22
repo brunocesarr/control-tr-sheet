@@ -19,6 +19,10 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
 
+  // The end-to-end build (playwright.config.ts) goes to its own folder, so it
+  // never replaces a regular build (it is compiled with fake endpoints).
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+
   images: {
     // Only local assets are served (public/img/login-img.jpg), so no
     // remotePatterns are needed. `images.domains` is deprecated in 16 anyway.
@@ -40,6 +44,16 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+        ],
+      },
+      {
+        // The service worker must always be fresh (a stale one would keep old
+        // behaviour alive) and may only load same-origin code.
+        source: '/sw.js',
+        headers: [
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
         ],
       },
       {

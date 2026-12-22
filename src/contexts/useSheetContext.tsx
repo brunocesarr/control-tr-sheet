@@ -5,12 +5,24 @@ import {
   createContext,
   useCallback,
   useDeferredValue,
+  useEffect,
   useMemo,
+  useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { toast } from 'react-toastify';
 
+import { buildDashboardSearch, parseDashboardQuery } from '@/helpers/dashboard-url';
+import { findDuplicateGroups, type DuplicateGroup } from '@/helpers/duplicates';
+import { computeDeliveryPace, todayIso, type DeliveryPace } from '@/helpers/delivery-pace';
+import {
+  buildProducerIndex,
+  findFocusedProducer,
+  producerKey,
+  type ProducerSummary,
+} from '@/helpers/producers';
 import { normaliseObservation } from '@/helpers/sheet-observations';
 import {
   DEFAULT_SORT,
@@ -19,14 +31,16 @@ import {
   type SortKey,
   type SortState,
 } from '@/helpers/sheet-sort';
-import { normaliseText, onlyAlphanumeric } from '@/helpers/utils';
+import { formatDocument, normaliseText, onlyAlphanumeric } from '@/helpers/utils';
 import { normaliseDocument } from '@/helpers/validators';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   usePersistedPageSize,
 } from '@/hooks/usePersistedPageSize';
+import { showUndoToast } from '@/components/ui/UndoToast';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
+import type { RowRef } from '@/repositories/sheet.repository';
 import {
   getManagerTable,
   setAllRowsStatus,
@@ -36,7 +50,8 @@ import {
 } from '@/services/sheet.service';
 
 /** 'invalid-document' surfaces rows whose CPF/CNPJ check digits fail. */
-export type StatusFilter = 'all' | 'done' | 'pending' | 'invalid-document';
+/** 'duplicates': same CPF/CNPJ and CIB in more than one row (helpers/duplicates). */
+export type StatusFilter = 'all' | 'done' | 'pending' | 'invalid-document' | 'duplicates';
 
 export { PAGE_SIZE_OPTIONS, DEFAULT_PAGE_SIZE };
 
@@ -75,6 +90,13 @@ export interface SheetContextValue {
   response: SheetRowData[];
   totalRows: number;
   stats: SheetStats;
+  /**
+   * Season pace from the DATA ENTREGA column; null when the sheet has no
+   * dated deliveries (column missing or not used yet).
+   */
+  deliveryPace: DeliveryPace | null;
+  /** Records present in more than one row, over the full dataset. */
+  duplicateGroups: DuplicateGroup<SheetRowData>[];
 
   filter: SheetFilter;
   /** True while results still reflect an older keyword than the one typed. */
@@ -92,8 +114,17 @@ export interface SheetContextValue {
   totalPages: number;
   paginatedRows: SheetRowData[];
 
+  /** Producer (CPF/CNPJ) of a row, when they have more than one property. */
+  producerOf: (row: SheetRowData) => ProducerSummary | null;
+  /** The producer the search is pinned to (see focusProducer), if any. */
+  focusedProducer: ProducerSummary | null;
+  /** Filters the list down to every property of this row's producer. */
+  focusProducer: (row: SheetRowData) => void;
+
   selectedRanges: ReadonlySet<string>;
   selectedRows: SheetRowData[];
+  /** Adds these rows to the selection (keeps what was already selected). */
+  selectRanges: (cellRanges: readonly string[]) => void;
   toggleRowSelection: (cellRange: string) => void;
   toggleSelectAllOnPage: () => void;
   clearSelection: () => void;
@@ -134,6 +165,8 @@ export const SheetSearchContext = createContext<SheetSearchValue>({
   setKeyword: () => {},
 });
 
+const subscribeNever = () => () => {};
+
 export default function SheetProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
@@ -167,12 +200,20 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [deferredKeyword, status, pageSize]
   );
 
+  /**
+   * How the next URL update is recorded (see "URL sync" below): typing only
+   * replaces the address, while filter, page and producer changes add a
+   * history entry so the back button undoes them.
+   */
+  const historyMode = useRef<'push' | 'replace'>('replace');
+
   const updateKeyword = useCallback((next: string) => {
     setKeyword(next);
     setRequestedPage(1);
   }, []);
 
   const setStatusFilter = useCallback((next: StatusFilter) => {
+    historyMode.current = 'push';
     setStatus(next);
     setRequestedPage(1);
   }, []);
@@ -191,6 +232,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   );
 
   const resetFilter = useCallback(() => {
+    historyMode.current = 'push';
     setKeyword('');
     setStatus('all');
     setRequestedPage(1);
@@ -232,6 +274,34 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [data]
   );
 
+  // ── Producers ───────────────────────────────────────────────────────────
+  /** Over the full dataset: "3 imóveis" must not shrink when filtering. */
+  const producers = useMemo(() => buildProducerIndex(data), [data]);
+
+  const producerOf = useCallback(
+    (row: SheetRowData) => {
+      const key = producerKey(row.cpf);
+      const summary = key ? producers.get(key) : undefined;
+      return summary && summary.total > 1 ? summary : null;
+    },
+    [producers]
+  );
+
+  const focusedProducer = useMemo(
+    () => findFocusedProducer(producers, deferredKeyword),
+    [producers, deferredKeyword]
+  );
+
+  const focusProducer = useCallback((row: SheetRowData) => {
+    historyMode.current = 'push';
+    setKeyword(formatDocument(row.cpf));
+    setStatus('all');
+    setRequestedPage(1);
+  }, []);
+
+  /** Whether the sheet carries delivery dates at all (optional column). */
+  const tracksDeliveryDates = useMemo(() => data.some((row) => row.deliveredAt), [data]);
+
   /** Computed over the FULL dataset — stats must not shift when filtering. */
   const stats = useMemo<SheetStats>(() => {
     let done = 0;
@@ -251,6 +321,18 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     };
   }, [data]);
 
+  const duplicateGroups = useMemo(() => findDuplicateGroups(data), [data]);
+  const duplicateRanges = useMemo(
+    () => new Set(duplicateGroups.flatMap((group) => group.rows.map((row) => row.cellRange))),
+    [duplicateGroups]
+  );
+
+  const deliveryPace = useMemo(() => {
+    if (!tracksDeliveryDates) return null;
+    const dates = data.filter((row) => row.hasDone).map((row) => row.deliveredAt);
+    return computeDeliveryPace(dates, stats.pending);
+  }, [tracksDeliveryDates, data, stats.pending]);
+
   const filteredValues = useMemo(() => {
     const needle = normaliseText(deferredKeyword);
     const needleAlnum = onlyAlphanumeric(deferredKeyword).toLowerCase();
@@ -267,6 +349,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       if (status === 'done' && !row.hasDone) continue;
       if (status === 'pending' && row.hasDone) continue;
       if (status === 'invalid-document' && row.isDocumentValid) continue;
+      if (status === 'duplicates' && !duplicateRanges.has(row.cellRange)) continue;
 
       if (
         !needle ||
@@ -279,7 +362,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     }
 
     return sortRows(matching, sort);
-  }, [searchIndex, deferredKeyword, status, sort]);
+  }, [searchIndex, deferredKeyword, status, sort, duplicateRanges]);
 
   // ── Sort & Pagination ───────────────────────────────────────────────────
   const totalPages = Math.max(1, Math.ceil(filteredValues.length / pageSize));
@@ -287,7 +370,63 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   /** Derived, not stored — an out-of-range page is unrepresentable. */
   const page = Math.min(requestedPage, totalPages);
 
-  const setPage = useCallback((next: number) => setRequestedPage(Math.max(1, next)), []);
+  const setPage = useCallback((next: number) => {
+    historyMode.current = 'push';
+    setRequestedPage(Math.max(1, next));
+  }, []);
+
+  // ── URL sync ────────────────────────────────────────────────────────────
+  /**
+   * The filter lives in the address bar (?busca=…&status=…&pagina=…): links
+   * can be shared and the back button steps through filters.
+   *
+   * State → URL only after the first read and once data is loaded (the page
+   * is clamped to the real page count, which is unknown while loading).
+   * URL → state on mount and on back/forward. Writing compares with the
+   * current address first, so applying the URL never writes it back.
+   */
+  // The address only exists in the browser: null during SSR and hydration,
+  // then the real query string (no subscription: back/forward is handled by
+  // the popstate listener below).
+  const initialSearch = useSyncExternalStore(
+    subscribeNever,
+    () => window.location.search,
+    () => null
+  );
+  const [urlReady, setUrlReady] = useState(false);
+  if (initialSearch !== null && !urlReady) {
+    // Adjusting state from a value that just became available, once, during
+    // render (React's recommended alternative to setState in an effect).
+    const query = parseDashboardQuery(initialSearch);
+    setUrlReady(true);
+    setKeyword(query.keyword);
+    setStatus(query.status);
+    setRequestedPage(query.page);
+  }
+
+  useEffect(() => {
+    const applyFromUrl = () => {
+      const query = parseDashboardQuery(window.location.search);
+      setKeyword(query.keyword);
+      setStatus(query.status);
+      setRequestedPage(query.page);
+    };
+    window.addEventListener('popstate', applyFromUrl);
+    return () => window.removeEventListener('popstate', applyFromUrl);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady || isLoading) return;
+    const mode = historyMode.current;
+    historyMode.current = 'replace';
+
+    const search = buildDashboardSearch({ keyword, status, page }, window.location.search);
+    if (search === window.location.search) return;
+    const url = `${window.location.pathname}${search}${window.location.hash}`;
+    // Next.js syncs native history calls with its router (null keeps its state).
+    if (mode === 'push') window.history.pushState(null, '', url);
+    else window.history.replaceState(null, '', url);
+  }, [urlReady, isLoading, keyword, status, page]);
 
   const toggleSort = useCallback((key: SortKey) => {
     setSort((current) => nextSortState(current, key));
@@ -325,6 +464,10 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
 
   const clearSelection = useCallback(() => setSelectedRanges(new Set()), []);
 
+  const selectRanges = useCallback((cellRanges: readonly string[]) => {
+    setSelectedRanges((current) => new Set([...current, ...cellRanges]));
+  }, []);
+
   // ── Mutations ───────────────────────────────────────────────────────────
   /** Rewrites one cached row in place. */
   const patchRow = useCallback(
@@ -344,7 +487,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     onMutate: async ({ row, hasDone }) => {
       markPending(row.cellRange, true);
       await queryClient.cancelQueries({ queryKey: SHEET_QUERY_KEY });
-      patchRow(row.cellRange, { hasDone, status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE' });
+      patchRow(row.cellRange, {
+        hasDone,
+        status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+        // Mirrors the server: stamped on delivery, cleared on pending.
+        ...(tracksDeliveryDates && { deliveredAt: hasDone ? todayIso() : undefined }),
+      });
     },
     /**
      * Rolls back only this row. Restoring a whole-list snapshot (as before)
@@ -355,6 +503,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       patchRow(row.cellRange, {
         hasDone: row.hasDone,
         status: row.hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+        deliveredAt: row.deliveredAt,
       });
       toast.error((mutationError as Error).message || 'Não foi possível atualizar o status.');
       void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
@@ -369,19 +518,20 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   });
 
   const { mutateAsync: bulkUpdate, isPending: isBulkPending } = useMutation({
-    mutationFn: ({ hasDone, ranges }: { hasDone: boolean; ranges: string[] | null }) =>
-      ranges ? setSelectedRowsStatus(ranges, hasDone) : setAllRowsStatus(hasDone),
-    onSuccess: ({ updated, skipped }) => {
-      toast.success(
-        updated === 0
-          ? 'Nenhum registro precisava ser alterado.'
-          : `${updated} registro(s) atualizados. ${skipped} já estavam corretos.`
-      );
+    mutationFn: ({ hasDone, rows }: { hasDone: boolean; rows: RowRef[] | null }) =>
+      rows ? setSelectedRowsStatus(rows, hasDone) : setAllRowsStatus(hasDone),
+    // Success messages live with the callers: a selection offers "Desfazer",
+    // the season reset (confirmed by typing) does not.
+    onSuccess: () => {
       setSelectedRanges(new Set());
       void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
     },
-    onError: (mutationError) =>
-      toast.error((mutationError as Error).message || 'Não foi possível atualizar os status.'),
+    onError: (mutationError) => {
+      toast.error((mutationError as Error).message || 'Não foi possível atualizar os status.');
+      // A 409 means the sheet's rows moved: reload so the selection is redone
+      // against what is really there. Harmless for any other failure.
+      void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+    },
   });
 
   /**
@@ -397,7 +547,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
    */
   const { mutateAsync: saveObservations, isPending: isObservationPending } = useMutation({
     mutationFn: ({ row, observations }: { row: SheetRowData; observations: string }) =>
-      setRowObservations(row.cellRange, observations),
+      setRowObservations(row, observations),
     onMutate: async ({ row, observations }) => {
       markPending(row.cellRange, true);
       await queryClient.cancelQueries({ queryKey: SHEET_QUERY_KEY });
@@ -410,7 +560,6 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     onSuccess: ({ observations }, { row }) => {
       // Adopt exactly what the server stored; no full-sheet refetch needed.
       patchRow(row.cellRange, { observations: observations === '' ? undefined : observations });
-      toast.success(observations === '' ? 'Observação removida.' : 'Observação salva.');
     },
     onError: (_mutationError, { row }) => {
       patchRow(row.cellRange, { observations: row.observations });
@@ -419,28 +568,86 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     onSettled: (_data, _error, { row }) => markPending(row.cellRange, false),
   });
 
+  /**
+   * One toggle, then a "Desfazer" toast. A modal on every tap would slow the
+   * daily work down; undo keeps a mis-tap one tap from being reverted.
+   * Failures are already reported by the mutation's onError.
+   */
   const updateStatus = useCallback(
     async (row: SheetRowData) => {
-      await toggleStatus({ row, hasDone: !row.hasDone });
+      const hasDone = !row.hasDone;
+      try {
+        await toggleStatus({ row, hasDone });
+      } catch {
+        return;
+      }
+      showUndoToast(
+        `${row.name || 'Registro'} marcado como ${hasDone ? 'entregue' : 'pendente'}.`,
+        async () => {
+          await toggleStatus({ row: { ...row, hasDone }, hasDone: row.hasDone });
+          toast.info('Alteração desfeita.');
+        }
+      );
     },
     [toggleStatus]
   );
 
   const updateAllToNoDeliveryStatus = useCallback(async () => {
-    await bulkUpdate({ hasDone: false, ranges: null });
+    const { updated } = await bulkUpdate({ hasDone: false, rows: null });
+    toast.success(
+      updated === 0
+        ? 'Nenhum registro precisava ser alterado.'
+        : `Temporada zerada: ${updated} registros marcados como pendentes.`
+    );
   }, [bulkUpdate]);
 
   const updateSelectedStatus = useCallback(
     async (hasDone: boolean) => {
       if (selectedRanges.size === 0) return;
-      await bulkUpdate({ hasDone, ranges: [...selectedRanges] });
+      // Rows, not just ranges: each carries the rowKey the user saw, so the
+      // server can refuse the write if the sheet moved since.
+      const {
+        updated,
+        skipped,
+        changed = [],
+      } = await bulkUpdate({
+        hasDone,
+        rows: data.filter((row) => selectedRanges.has(row.cellRange)),
+      });
+
+      if (updated === 0) {
+        toast.info('Nenhum registro precisava ser alterado.');
+        return;
+      }
+
+      const label = hasDone ? 'entregues' : 'pendentes';
+      showUndoToast(
+        `${updated} ${updated === 1 ? 'registro marcado' : 'registros marcados'} como ${label}` +
+          (skipped > 0 ? ` (${skipped} já estavam).` : '.'),
+        // Reverts exactly the rows this action changed, not the ones that
+        // were already in the target state.
+        async () => {
+          await bulkUpdate({ hasDone: !hasDone, rows: changed });
+          toast.info('Alteração desfeita.');
+        }
+      );
     },
-    [bulkUpdate, selectedRanges]
+    [bulkUpdate, selectedRanges, data]
   );
 
+  /**
+   * Saves, then offers "Desfazer" (restores the previous text). Removing a
+   * note is confirmed in the modal before it gets here.
+   */
   const updateObservations = useCallback(
     async (row: SheetRowData, observations: string) => {
-      await saveObservations({ row, observations });
+      const { observations: stored } = await saveObservations({ row, observations });
+      const previous = row.observations ?? '';
+
+      showUndoToast(stored === '' ? 'Observação removida.' : 'Observação salva.', async () => {
+        await saveObservations({ row: { ...row, observations: stored }, observations: previous });
+        toast.info(previous ? 'Observação anterior restaurada.' : 'Observação desfeita.');
+      });
     },
     [saveObservations]
   );
@@ -470,6 +677,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       response: filteredValues,
       totalRows: data.length,
       stats,
+      deliveryPace,
+      duplicateGroups,
       filter,
       setStatusFilter,
       setPageSize: changePageSize,
@@ -481,8 +690,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       setPage,
       totalPages,
       paginatedRows,
+      producerOf,
+      focusedProducer,
+      focusProducer,
       selectedRanges,
       selectedRows,
+      selectRanges,
       toggleRowSelection,
       toggleSelectAllOnPage,
       clearSelection,
@@ -506,6 +719,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       filteredValues,
       data.length,
       stats,
+      deliveryPace,
+      duplicateGroups,
       filter,
       setStatusFilter,
       changePageSize,
@@ -517,8 +732,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       setPage,
       totalPages,
       paginatedRows,
+      producerOf,
+      focusedProducer,
+      focusProducer,
       selectedRanges,
       selectedRows,
+      selectRanges,
       toggleRowSelection,
       toggleSelectAllOnPage,
       clearSelection,

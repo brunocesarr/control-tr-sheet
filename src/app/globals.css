@@ -137,3 +137,14 @@ body {
     animation: none;
   }
 }
+
+/* Toasts in the app palette (react-toastify's "colored" theme ships its own
+   saturated green/blue that matched nothing else on screen). `:root:root`
+   wins over the library's own :root regardless of stylesheet order. */
+:root:root {
+  --toastify-color-success: var(--color-emerald-600);
+  --toastify-color-info: var(--color-slate-800);
+  --toastify-color-warning: var(--color-amber-500);
+  --toastify-color-error: var(--color-red-600);
+  --toastify-font-family: inherit;
+}

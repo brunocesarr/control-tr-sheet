@@ -1,5 +1,7 @@
 import { requireAdmin } from '@/helpers/auth.server';
+import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { getSheet, updateStatus } from '@/repositories/google.repository';
+import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,30 +23,35 @@ export async function GET() {
   }
 }
 
-/** PATCH /api/v1/sheet — toggle one row. Body: { cellRange, hasDone } */
+/** PATCH /api/v1/sheet — toggle one row. Body: { cellRange, rowKey, hasDone } */
 export async function PATCH(request: Request) {
   const guard = await requireAdmin();
   if (guard instanceof Response) return guard;
 
   try {
     const body = (await request.json().catch(() => null)) as {
-      cellRange?: string;
-      hasDone?: boolean;
+      cellRange?: unknown;
+      rowKey?: unknown;
+      hasDone?: unknown;
     } | null;
 
-    // Whitelist the A1 reference — this string is interpolated into a
-    // spreadsheet range, so it must never accept arbitrary input.
-    if (!body?.cellRange || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(body.cellRange)) {
-      return Response.json({ message: 'cellRange inválido.' }, { status: 400 });
+    // cellRange is whitelisted (it reaches a spreadsheet range); rowKey is
+    // what lets the repository refuse a write to a row that moved.
+    if (!isRowTarget(body)) {
+      return Response.json({ message: 'cellRange ou rowKey inválido.' }, { status: 400 });
     }
     if (typeof body.hasDone !== 'boolean') {
       return Response.json({ message: 'hasDone deve ser booleano.' }, { status: 400 });
     }
 
-    await updateStatus(body.cellRange, body.hasDone);
+    const change = await updateStatus(
+      { cellRange: body.cellRange, rowKey: body.rowKey },
+      body.hasDone
+    );
+    recordHistory(toHistoryEntries(guard, 'Status', [change]));
     return Response.json({ cellRange: body.cellRange, hasDone: body.hasDone });
   } catch (error) {
     console.error('[api/v1/sheet] PATCH failed', error);
-    return Response.json({ message: 'Não foi possível atualizar o status.' }, { status: 500 });
+    return writeErrorResponse(error, 'Não foi possível atualizar o status.');
   }
 }

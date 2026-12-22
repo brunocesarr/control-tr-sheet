@@ -19,12 +19,25 @@ import ExportPdfButton from './ExportPdfButton';
  * you just clicked jumped out from under the cursor. Floating keeps the table
  * still and keeps the actions reachable no matter how far you have scrolled.
  */
+/** From this many selected records, clearing asks first. */
+const CONFIRM_CLEAR_FROM = 10;
+
 export default function SelectionBar() {
   const { selectedRanges, selectedRows, clearSelection, updateSelectedStatus, isMutating } =
     useContext(SheetContext);
 
   const [pending, setPending] = useState<{ hasDone: boolean } | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const count = selectedRanges.size;
+
+  /**
+   * A large hand-picked selection is work too: one stray tap on "Limpar"
+   * should not throw away 40 records chosen one by one.
+   */
+  const requestClear = () => {
+    if (count >= CONFIRM_CLEAR_FROM) setConfirmClear(true);
+    else clearSelection();
+  };
 
   return (
     <>
@@ -59,7 +72,7 @@ export default function SelectionBar() {
                 {/* Phones: clear sits on the summary line, top right. */}
                 <button
                   type="button"
-                  onClick={clearSelection}
+                  onClick={requestClear}
                   className="-mr-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-300 focus-ring transition hover:bg-white/10 hover:text-white sm:hidden">
                   Limpar
                 </button>
@@ -97,7 +110,7 @@ export default function SelectionBar() {
 
                 <button
                   type="button"
-                  onClick={clearSelection}
+                  onClick={requestClear}
                   aria-label="Limpar seleção"
                   className="hidden size-9 place-items-center rounded-lg text-slate-400 focus-ring transition hover:bg-white/10 hover:text-white sm:grid">
                   <MdClose aria-hidden />
@@ -109,15 +122,31 @@ export default function SelectionBar() {
       </AnimatePresence>
 
       <ConfirmModal
+        open={confirmClear}
+        setOpen={setConfirmClear}
+        title="Limpar seleção?"
+        message={`Os ${count} registros selecionados serão desmarcados. Nada muda na planilha.`}
+        confirmLabel="Limpar seleção"
+        cancelLabel="Manter"
+        variant="warning"
+        confirmAction={() => {
+          clearSelection();
+          setConfirmClear(false);
+        }}
+      />
+
+      <ConfirmModal
         open={pending !== null}
         setOpen={(open) => !open && setPending(null)}
         title="Confirmar alteração"
         variant={pending?.hasDone ? 'success' : 'warning'}
+        // Green for "entregue"; red only when work is being undone.
+        destructive={!pending?.hasDone}
         message={
           pending
             ? `${count} ${pluralise(count, 'registro será marcado', 'registros serão marcados')} como ${
                 pending.hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE'
-              }. Deseja continuar?`
+              }. Você poderá desfazer logo em seguida.`
             : ''
         }
         confirmLabel="Confirmar"

@@ -36,6 +36,23 @@ e controle de acesso por função.
 - ⚡ Ação em massa que compara antes de gravar (economiza cota da API)
 - 📄 Paginação com tamanho de página configurável e persistido
 - 🇧🇷 Interface em português, com validação de CPF por dígito verificador
+- 🛡️ Gravação recusada se a linha da planilha mudou (inserções/ordenação feitas direto no Sheets)
+- 🕓 Histórico de alterações (aba "Histórico" na planilha + página `/history`)
+- ↩️ "Desfazer" nas edições do dia a dia e confirmação nas ações destrutivas
+- 🏡 Agrupamento por produtor (CPF com vários imóveis), com seleção de todos
+- 📅 Data da entrega (coluna opcional `DATA ENTREGA`), ritmo da temporada e prazo com alerta
+- 🔗 Filtro, busca e página na URL: links compartilháveis e botão voltar funcionando
+- 📱 Instalável como app (PWA), com página "Sem conexão"; nenhum dado fica salvo no aparelho
+
+### Instalar no celular
+
+- **Android (Chrome/Edge):** menu ⋮ → "Instalar app" (ou "Adicionar à tela inicial").
+- **iPhone (Safari):** compartilhar → "Adicionar à Tela de Início".
+
+O app abre em tela cheia direto no painel. Segurando o ícone (Android) há
+atalhos para "Pendentes" e "Histórico". O service worker (`public/sw.js`) só
+mostra uma página de "Sem conexão": páginas e dados da planilha nunca são
+guardados no aparelho.
 
 ---
 
@@ -43,14 +60,14 @@ e controle de acesso por função.
 
 | Camada          | Tecnologia                          |
 | --------------- | ----------------------------------- |
-| Framework       | Next.js 15 (App Router) · React 19  |
+| Framework       | Next.js 16 (App Router) · React 19  |
 | Linguagem       | TypeScript (strict)                 |
 | Estilo          | Tailwind CSS v4                     |
 | Autenticação    | Appwrite Cloud                      |
 | Dados           | Google Sheets API (service account) |
 | Estado servidor | TanStack React Query v5             |
 | Tokens          | `jose` (HS256, compatível com Edge) |
-| Testes          | Vitest                              |
+| Testes          | Vitest · Playwright                 |
 
 ---
 
@@ -168,6 +185,7 @@ Consulte [`.env.example`](./.env.example) para a lista completa e comentada
 | `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ⬜      | —                          | URL absoluta da app para chamadas do servidor (padrão `VERCEL_URL` / localhost) |
 | `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      | —                          | Sufixo das chaves do localStorage por ambiente                                  |
 | `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      | Preview · Prod (🔒 Secret) | Chave de obfuscação do localStorage (padrão `control-tr-sheet`)                 |
+| `NEXT_PUBLIC_SEASON_DEADLINE`             | browser  |     ⬜      | —                          | Prazo da temporada (`AAAA-MM-DD`): contagem regressiva e alerta no painel       |
 | `JWT_SECRET`                              | servidor |     ✅      | Dev · Preview · Prod       | Assina o cookie de sessão (HS256, ≥ 32 caracteres)                              |
 | `SESSION_TTL_SECONDS`                     | servidor |     ⬜      | —                          | Duração da sessão (padrão `3600`)                                               |
 | `CRON_SECRET`                             | servidor |     ✅      | Preview · Prod (🔒 Secret) | Protege `/api/v1/cron/*` (≥ 16 caracteres)                                      |
@@ -176,6 +194,7 @@ Consulte [`.env.example`](./.env.example) para a lista completa e comentada
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      | Dev · Preview · Prod       | E-mail da service account                                                       |
 | `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      | Dev · Preview · Prod       | Chave privada PEM da service account (`\n` literais)                            |
 | `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      | Preview · Prod             | Nome da aba (padrão `Lista de ITR's`)                                           |
+| `GOOGLE_SHEET_HISTORY_TAB_NAME`           | servidor |     ⬜      | —                          | Aba do histórico de alterações (padrão `Histórico`; criada na 1ª alteração)     |
 | `GOOGLE_SHEET_STATUS_DONE`                | servidor |     ⬜      | Preview · Prod             | Texto de STATUS entregue (padrão `ENTREGUE`)                                    |
 | `GOOGLE_SHEET_STATUS_PENDING`             | servidor |     ⬜      | Preview · Prod             | Texto de STATUS pendente (padrão `NÃO ENTREGUE`)                                |
 | `GOOGLE_SHEET_STATUS_WRITE_MODE`          | servidor |     ⬜      | Preview · Prod             | `auto` \| `boolean` \| `text` (padrão `auto`)                                   |
@@ -239,6 +258,22 @@ Cabeçalhos atuais da planilha:
 > que o cabeçalho de status continue reconhecível (`STATUS`, `ENTREGUE`,
 > `SITUAÇÃO`…). Uma versão anterior assumia a coluna `F` e teria sobrescrito
 > todos os nomes de imóveis rurais.
+
+#### Coluna opcional: data da entrega
+
+Crie uma coluna com o cabeçalho `DATA ENTREGA` (também aceita `Data da
+entrega`, `Entregue em`…) em qualquer posição para ativar:
+
+- **Carimbo automático:** ao marcar um registro como entregue, o app grava a
+  data de hoje (horário de Brasília) como data de verdade (`dd/mm/aaaa`). Ao
+  voltar para pendente, a data é apagada. Reenviar "entregue" não muda a data
+  original. Datas digitadas à mão (`dd/mm/aaaa` ou `aaaa-mm-dd`) também são lidas.
+- **Ritmo da temporada:** o painel mostra as entregas por semana (últimas 8
+  semanas) e a data prevista de conclusão no ritmo atual.
+- **Data na exportação CSV** e em cada registro entregue.
+
+Sem a coluna, nada disso aparece e o resto funciona como antes. Registros já
+entregues antes da coluna existir ficam sem data.
 
 Para aceitar novas grafias, edite `COLUMN_ALIASES` em
 [`src/helpers/sheet-headers.ts`](./src/helpers/sheet-headers.ts) — nenhuma
@@ -308,6 +343,46 @@ Want me to add a `scripts/inspect-sheet.ts` one-off that prints the resolved hea
 | `npm test`           | Vitest em modo watch                    |
 | `npm run test:run`   | Vitest com cobertura                    |
 | `npm run verify`     | Roda tudo (usado no CI)                 |
+| `pnpm test:e2e`      | Testes de ponta a ponta (Playwright)    |
+
+### Decisões em aberto
+
+- [0001 · Dependência do plano gratuito do Appwrite](./docs/decisoes/0001-dependencia-do-appwrite.md):
+  projetos Free sem atividade por 7 dias são pausados e, após 90 dias pausados,
+  apagados.
+
+### Monitoramento de erros
+
+Erros viram uma linha JSON nos logs do servidor (Vercel → projeto → **Logs**):
+
+| Evento         | Origem                                                                       |
+| -------------- | ---------------------------------------------------------------------------- |
+| `server-error` | Qualquer erro capturado pelo Next.js no servidor (`onRequestError`)          |
+| `client-error` | Erros no navegador: exceções, telas de erro e falhas 5xx/de rede nas APIs    |
+
+Para ver só esses, busque por `"event":"client-error"` ou `"event":"server-error"`.
+Cada linha traz a rota (sem query string), a mensagem e, no navegador, o id do
+usuário no Appwrite. CPF/CNPJ e e-mails são mascarados antes de sair do
+navegador e de novo no servidor (`src/helpers/error-report.ts`). Erros 4xx
+esperados (validação, linha alterada, sessão expirada) não são reportados.
+
+Para receber **alertas** (e-mail/Slack), configure no painel da Vercel um alerta
+ou um log drain sobre esses eventos, ou troque o envio por um serviço como o
+Sentry: o ponto único é `reportClientError` + `onRequestError`.
+
+### Testes de ponta a ponta
+
+`pnpm test:e2e` compila o app em `.next-e2e`, sobe na porta 3200 e roda
+`e2e/*.spec.ts` no Chrome instalado, em tela de celular (Pixel 7) e de desktop.
+Cobre: marcar e desfazer, linha alterada na planilha (409), observação com
+confirmação, agrupamento por produtor com ação em massa, filtro na URL com
+botão voltar, redirecionamento para o login, histórico e manifest.
+
+**Não toca na planilha nem no Appwrite reais:** a planilha e o Appwrite são
+simulados no navegador (`e2e/fixtures.ts`), o servidor recebe credenciais
+falsas (`e2e/env.ts`, que têm prioridade sobre o `.env`) e qualquer chamada de
+API sem simulação é bloqueada e reprova o teste. Use `pnpm test:e2e --ui` para
+depurar.
 
 ---
 

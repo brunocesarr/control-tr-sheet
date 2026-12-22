@@ -12,6 +12,7 @@ import type { SheetRowData } from '@/interfaces/tr-sheet';
 function row(overrides: Partial<SheetRowData> = {}): SheetRowData {
   return {
     cellRange: 'B2',
+    rowKey: '00000000',
     hasDone: false,
     status: 'NÃO ENTREGUE',
     cpf: '52998224725',

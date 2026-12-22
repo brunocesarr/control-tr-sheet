@@ -133,4 +133,6 @@ export const COLUMN_ALIASES = {
   cib: ['cib', 'nirf', 'codigo do imovel'],
   imovelRural: ['imovel rural', 'imovel', 'propriedade', 'nome do imovel', 'fazenda'],
   observations: ['observacoes', 'observacao', 'obs', 'notas', 'comentarios'],
+  /** Optional: when present, the app stamps the delivery date here. */
+  deliveredAt: ['data entrega', 'data da entrega', 'data de entrega', 'entregue em', 'dt entrega'],
 } as const satisfies Record<string, readonly string[]>;

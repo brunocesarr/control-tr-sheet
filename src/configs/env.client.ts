@@ -1,3 +1,5 @@
+import { parseSheetDate } from '@/helpers/delivery-pace';
+
 /**
  * Public environment access, safe for the browser bundle.
  * Next.js inlines NEXT_PUBLIC_* at build time, so these must be
@@ -25,6 +27,12 @@ export const clientEnv = {
   baseUrl: process.env.NEXT_PUBLIC_URL_AMBIENTE_SERVER?.trim() || '',
 
   environmentSuffix: process.env.NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP?.trim() || '',
+
+  /**
+   * Season deadline as ISO 'YYYY-MM-DD' (accepts dd/mm/yyyy too); null when
+   * unset or unreadable, which hides the countdown.
+   */
+  seasonDeadline: parseSheetDate(process.env.NEXT_PUBLIC_SEASON_DEADLINE),
 
   storageObfuscationKey:
     process.env.NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY?.trim() || 'control-tr-sheet',

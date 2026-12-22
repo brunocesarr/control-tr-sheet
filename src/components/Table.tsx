@@ -15,12 +15,14 @@ import {
 import EmptyState from '@/components/dashboard/EmptyState';
 import ObservationCell from '@/components/dashboard/ObservationCell';
 import ObservationModal from '@/components/dashboard/ObservationModal';
+import ProducerChip from '@/components/dashboard/ProducerChip';
 import SheetRowCard from '@/components/dashboard/SheetRowCard';
 import StatusToggle from '@/components/dashboard/StatusToggle';
 import Pagination from '@/components/Pagination';
 import Skeleton from '@/components/Skeleton';
 import { rowContainer, rowItem, springSnappy } from '@/configs/motion';
 import { SheetContext } from '@/contexts/useSheetContext';
+import { formatIsoDate } from '@/helpers/delivery-pace';
 import type { SortKey } from '@/helpers/sheet-sort';
 import { formatDocument } from '@/helpers/utils';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
@@ -92,6 +94,9 @@ export default function Table() {
     updateStatus,
     updateObservations,
     setPageSize,
+    producerOf,
+    focusProducer,
+    focusedProducer,
   } = useContext(SheetContext);
 
   const { copy, copiedKey } = useCopyToClipboard();
@@ -302,6 +307,9 @@ export default function Table() {
                   const isRowBusy = isBulkMutating || pendingRanges.has(row.cellRange);
                   const documentKey = `${row.cellRange}-document`;
                   const cibKey = `${row.cellRange}-cib`;
+                  // Hidden while the list is pinned to one producer: the
+                  // banner already says it once.
+                  const producer = focusedProducer ? null : producerOf(row);
 
                   return (
                     <m.tr
@@ -341,9 +349,23 @@ export default function Table() {
                           disabled={isRowBusy}
                           onToggle={() => void updateStatus(row)}
                         />
+                        {row.hasDone && row.deliveredAt && (
+                          <span
+                            title={`Entregue em ${formatIsoDate(row.deliveredAt)}`}
+                            className="mt-1 block pl-11 text-[11px] text-slate-500 tabular-nums">
+                            {formatIsoDate(row.deliveredAt, false)}
+                          </span>
+                        )}
                       </td>
 
-                      <td className="px-4 py-3 font-medium text-slate-900">{row.name || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-slate-900">
+                        {row.name || '—'}
+                        {producer && (
+                          <span className="mt-1 flex">
+                            <ProducerChip producer={producer} onClick={() => focusProducer(row)} />
+                          </span>
+                        )}
+                      </td>
 
                       {/* ── CPF / CNPJ ──────────────────────────────────── */}
                       <td className="px-4 py-3">
@@ -454,6 +476,8 @@ export default function Table() {
                   onToggleStatus={() => void updateStatus(row)}
                   onCopy={(value, key) => void copy(value, key)}
                   onEditObservations={() => setEditingRow(row)}
+                  producer={focusedProducer ? null : producerOf(row)}
+                  onFocusProducer={() => focusProducer(row)}
                 />
               </m.div>
             ))}

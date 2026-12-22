@@ -4,6 +4,7 @@ import * as m from 'motion/react-m';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MdDeleteOutline, MdNotes } from 'react-icons/md';
 
+import { ConfirmModal } from '@/components/CustomModals';
 import Modal from '@/components/Modal';
 import {
   hasObservationChanged,
@@ -28,6 +29,8 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
   const [draft, setDraft] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  /** Which confirmation is open on top of the editor, if any. */
+  const [confirm, setConfirm] = useState<'remove' | 'discard' | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   /**
@@ -53,11 +56,21 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
   const isNearLimit = draft.length >= OBSERVATION_WARN_AT;
   const hadObservation = normaliseObservation(row?.observations).length > 0;
 
+  const closeNow = useCallback(() => {
+    setFailure(null);
+    setConfirm(null);
+    onClose();
+  }, [onClose]);
+
+  /** Backdrop, Escape, "Cancelar": typed text is never thrown away silently. */
   const handleClose = useCallback(() => {
     if (isSubmitting) return;
-    setFailure(null);
-    onClose();
-  }, [isSubmitting, onClose]);
+    if (isDirty) {
+      setConfirm('discard');
+      return;
+    }
+    closeNow();
+  }, [isSubmitting, isDirty, closeNow]);
 
   const submit = useCallback(
     async (value: string) => {
@@ -79,11 +92,23 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
     [row, onSave, onClose]
   );
 
+  /**
+   * Saving an empty field over an existing note deletes it: same confirmation
+   * as the "Remover" button, so the two paths to a deletion behave alike.
+   */
+  const requestSave = () => {
+    if (hadObservation && normaliseObservation(draft) === '') {
+      setConfirm('remove');
+      return;
+    }
+    void submit(draft);
+  };
+
   /** Cmd/Ctrl+Enter submits — this is a data-entry queue, not a one-off form. */
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && isDirty && !isSubmitting) {
       event.preventDefault();
-      void submit(draft);
+      requestSave();
     }
   };
 
@@ -169,7 +194,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
             {hadObservation && (
               <m.button
                 type="button"
-                onClick={() => void submit('')}
+                onClick={() => setConfirm('remove')}
                 disabled={isSubmitting}
                 whileTap={{ scale: 0.97 }}
                 className={`${BUTTON} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>
@@ -188,7 +213,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
 
               <m.button
                 type="button"
-                onClick={() => void submit(draft)}
+                onClick={requestSave}
                 disabled={!isDirty || isSubmitting}
                 whileTap={{ scale: 0.97 }}
                 className={`${BUTTON} flex-1 bg-emerald-600 text-white hover:bg-emerald-500 sm:flex-none`}>
@@ -205,6 +230,28 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirm === 'remove'}
+        setOpen={(open) => !open && setConfirm(null)}
+        title="Remover observação?"
+        message={`A observação de ${row?.name || 'este registro'} será apagada da planilha. Você poderá desfazer logo em seguida.`}
+        confirmLabel="Remover"
+        confirmAction={async () => {
+          setConfirm(null);
+          await submit('');
+        }}
+      />
+
+      <ConfirmModal
+        open={confirm === 'discard'}
+        setOpen={(open) => !open && setConfirm(null)}
+        title="Descartar alterações?"
+        message="O texto digitado ainda não foi salvo e será perdido."
+        confirmLabel="Descartar"
+        cancelLabel="Continuar editando"
+        confirmAction={closeNow}
+      />
     </Modal>
   );
 }

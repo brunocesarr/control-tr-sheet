@@ -3,6 +3,8 @@
 import * as m from 'motion/react-m';
 import { useContext } from 'react';
 
+import DeadlineNotice from '@/components/dashboard/DeadlineNotice';
+import SeasonOutlook from '@/components/dashboard/SeasonOutlook';
 import Skeleton from '@/components/Skeleton';
 import AnimatedNumber from '@/components/ui/AnimatedNumber';
 import { SheetContext, type StatusFilter } from '@/contexts/useSheetContext';
@@ -119,6 +121,9 @@ export default function StatsOverview() {
             </m.span>
           ))}
         </div>
+
+        <SeasonOutlook />
+        <DeadlineNotice />
       </div>
 
       {/* ── Status filter ──────────────────────────────────────────────────

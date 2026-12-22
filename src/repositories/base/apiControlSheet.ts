@@ -1,6 +1,7 @@
 import axios, { type AxiosInstance } from 'axios';
 
 import { clientEnv } from '@/configs/env.client';
+import { reportClientError } from '@/helpers/client-error-reporter';
 
 /** Dispatched on a 401 so a React component can route via the App Router. */
 export const SESSION_EXPIRED_EVENT = 'control-tr-sheet:session-expired';
@@ -42,6 +43,19 @@ apiManagerSheet.interceptors.response.use(
      */
     if (status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+
+    // Server failures and lost requests are bugs or outages worth knowing
+    // about; 4xx answers (validation, 409 moved row, 401) are expected.
+    const lostOnline = status === undefined && typeof navigator !== 'undefined' && navigator.onLine;
+    if ((status !== undefined && status >= 500) || lostOnline) {
+      reportClientError({
+        kind: 'request',
+        message: String(message),
+        status,
+        endpoint:
+          `${error?.config?.method?.toUpperCase() ?? ''} ${error?.config?.url ?? ''}`.trim(),
+      });
     }
 
     return Promise.reject(Object.assign(new Error(message), { status }));
