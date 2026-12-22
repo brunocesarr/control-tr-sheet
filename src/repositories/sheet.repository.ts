@@ -11,6 +11,8 @@ import { apiManagerSheet } from '@/repositories/base/apiControlSheet';
 export interface BulkStatusResult {
   updated: number;
   skipped: number;
+  /** Rows actually written (selection updates only), for "Desfazer". */
+  changed?: RowRef[];
 }
 
 /**

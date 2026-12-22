@@ -41,7 +41,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             useSearchParams, so pages prerender with their real content
             instead of a full-screen spinner. */}
         <AuthProvider>{children}</AuthProvider>
-        <ToastContainer position="top-right" autoClose={4000} theme="colored" newestOnTop />
+        {/* limit: marking ten rows quickly would otherwise stack ten "Desfazer"
+            toasts; older ones queue and the newest action stays on top. */}
+        <ToastContainer
+          position="top-right"
+          autoClose={4000}
+          theme="colored"
+          newestOnTop
+          limit={3}
+        />
       </Body>
     </Html>
   );

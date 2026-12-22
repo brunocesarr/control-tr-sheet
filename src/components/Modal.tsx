@@ -19,6 +19,13 @@ const SIZES = {
   xl: 'sm:max-w-2xl',
 } as const;
 
+/**
+ * Open modals, innermost last. A confirmation can open on top of another
+ * modal (e.g. "Descartar alterações?" over the observation editor); only the
+ * top one may react to Escape, or one key press would close both.
+ */
+const modalStack: object[] = [];
+
 interface IModalProps {
   open: boolean;
   onClose: () => void;
@@ -68,21 +75,36 @@ export default function Modal({
     if (dismissible) onClose();
   }, [dismissible, onClose]);
 
+  // The Escape listener below must not re-subscribe when requestClose
+  // changes, or this modal would move to the top of the stack.
+  const requestCloseRef = useRef(requestClose);
+  useEffect(() => {
+    requestCloseRef.current = requestClose;
+  }, [requestClose]);
+
+  const stackToken = useRef({});
+
   /**
-   * Escape-to-close. This effect only subscribes to an external system and
-   * calls back into React from the event handler, so it satisfies the rule —
-   * unlike a synchronous setState in the effect body.
+   * Escape-to-close, for the topmost modal only. This effect only subscribes
+   * to an external system and calls back into React from the event handler.
    */
   useEffect(() => {
     if (!open) return;
 
+    const token = stackToken.current;
+    modalStack.push(token);
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') requestClose();
+      if (event.key === 'Escape' && modalStack.at(-1) === token) requestCloseRef.current();
     };
 
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, requestClose]);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      const index = modalStack.lastIndexOf(token);
+      if (index !== -1) modalStack.splice(index, 1);
+    };
+  }, [open]);
 
   // createPortal needs a real document; bail out until hydration completes.
   if (!mounted) return null;
@@ -131,7 +153,7 @@ export default function Modal({
                 type="button"
                 onClick={onClose}
                 aria-label="Fechar"
-                className="absolute top-3 right-3 z-10 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+                className="absolute top-3 right-3 z-10 rounded-lg p-2 text-slate-400 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-700">
                 <MdClose aria-hidden />
               </button>
             )}

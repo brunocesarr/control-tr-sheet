@@ -26,7 +26,9 @@ import {
   PAGE_SIZE_OPTIONS,
   usePersistedPageSize,
 } from '@/hooks/usePersistedPageSize';
+import { showUndoToast } from '@/components/ui/UndoToast';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
+import type { RowRef } from '@/repositories/sheet.repository';
 import {
   getManagerTable,
   setAllRowsStatus,
@@ -369,14 +371,11 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   });
 
   const { mutateAsync: bulkUpdate, isPending: isBulkPending } = useMutation({
-    mutationFn: ({ hasDone, rows }: { hasDone: boolean; rows: SheetRowData[] | null }) =>
+    mutationFn: ({ hasDone, rows }: { hasDone: boolean; rows: RowRef[] | null }) =>
       rows ? setSelectedRowsStatus(rows, hasDone) : setAllRowsStatus(hasDone),
-    onSuccess: ({ updated, skipped }) => {
-      toast.success(
-        updated === 0
-          ? 'Nenhum registro precisava ser alterado.'
-          : `${updated} registro(s) atualizados. ${skipped} já estavam corretos.`
-      );
+    // Success messages live with the callers: a selection offers "Desfazer",
+    // the season reset (confirmed by typing) does not.
+    onSuccess: () => {
       setSelectedRanges(new Set());
       void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
     },
@@ -414,7 +413,6 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     onSuccess: ({ observations }, { row }) => {
       // Adopt exactly what the server stored; no full-sheet refetch needed.
       patchRow(row.cellRange, { observations: observations === '' ? undefined : observations });
-      toast.success(observations === '' ? 'Observação removida.' : 'Observação salva.');
     },
     onError: (_mutationError, { row }) => {
       patchRow(row.cellRange, { observations: row.observations });
@@ -423,15 +421,37 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     onSettled: (_data, _error, { row }) => markPending(row.cellRange, false),
   });
 
+  /**
+   * One toggle, then a "Desfazer" toast. A modal on every tap would slow the
+   * daily work down; undo keeps a mis-tap one tap from being reverted.
+   * Failures are already reported by the mutation's onError.
+   */
   const updateStatus = useCallback(
     async (row: SheetRowData) => {
-      await toggleStatus({ row, hasDone: !row.hasDone });
+      const hasDone = !row.hasDone;
+      try {
+        await toggleStatus({ row, hasDone });
+      } catch {
+        return;
+      }
+      showUndoToast(
+        `${row.name || 'Registro'} marcado como ${hasDone ? 'entregue' : 'pendente'}.`,
+        async () => {
+          await toggleStatus({ row: { ...row, hasDone }, hasDone: row.hasDone });
+          toast.info('Alteração desfeita.');
+        }
+      );
     },
     [toggleStatus]
   );
 
   const updateAllToNoDeliveryStatus = useCallback(async () => {
-    await bulkUpdate({ hasDone: false, rows: null });
+    const { updated } = await bulkUpdate({ hasDone: false, rows: null });
+    toast.success(
+      updated === 0
+        ? 'Nenhum registro precisava ser alterado.'
+        : `Temporada zerada: ${updated} registros marcados como pendentes.`
+    );
   }, [bulkUpdate]);
 
   const updateSelectedStatus = useCallback(
@@ -439,14 +459,48 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       if (selectedRanges.size === 0) return;
       // Rows, not just ranges: each carries the rowKey the user saw, so the
       // server can refuse the write if the sheet moved since.
-      await bulkUpdate({ hasDone, rows: data.filter((row) => selectedRanges.has(row.cellRange)) });
+      const {
+        updated,
+        skipped,
+        changed = [],
+      } = await bulkUpdate({
+        hasDone,
+        rows: data.filter((row) => selectedRanges.has(row.cellRange)),
+      });
+
+      if (updated === 0) {
+        toast.info('Nenhum registro precisava ser alterado.');
+        return;
+      }
+
+      const label = hasDone ? 'entregues' : 'pendentes';
+      showUndoToast(
+        `${updated} ${updated === 1 ? 'registro marcado' : 'registros marcados'} como ${label}` +
+          (skipped > 0 ? ` (${skipped} já estavam).` : '.'),
+        // Reverts exactly the rows this action changed, not the ones that
+        // were already in the target state.
+        async () => {
+          await bulkUpdate({ hasDone: !hasDone, rows: changed });
+          toast.info('Alteração desfeita.');
+        }
+      );
     },
     [bulkUpdate, selectedRanges, data]
   );
 
+  /**
+   * Saves, then offers "Desfazer" (restores the previous text). Removing a
+   * note is confirmed in the modal before it gets here.
+   */
   const updateObservations = useCallback(
     async (row: SheetRowData, observations: string) => {
-      await saveObservations({ row, observations });
+      const { observations: stored } = await saveObservations({ row, observations });
+      const previous = row.observations ?? '';
+
+      showUndoToast(stored === '' ? 'Observação removida.' : 'Observação salva.', async () => {
+        await saveObservations({ row: { ...row, observations: stored }, observations: previous });
+        toast.info(previous ? 'Observação anterior restaurada.' : 'Observação desfeita.');
+      });
     },
     [saveObservations]
   );

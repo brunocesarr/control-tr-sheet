@@ -104,7 +104,14 @@ export async function POST(request: Request) {
       ]);
     }
 
-    return Response.json({ updated, skipped: scoped.length - updated, hasDone });
+    // `changed` lets the client offer "Desfazer" for exactly these records
+    // (selection only: the season reset is confirmed by typing instead).
+    return Response.json({
+      updated,
+      skipped: scoped.length - updated,
+      hasDone,
+      changed: selection ? stale : [],
+    });
   } catch (error) {
     console.error('[api/v1/sheet/update-all-status] POST failed', error);
     return writeErrorResponse(error, 'Não foi possível atualizar os status.');
