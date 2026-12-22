@@ -5,6 +5,7 @@ import { MdCheck, MdContentCopy, MdErrorOutline } from 'react-icons/md';
 import ObservationCell from '@/components/dashboard/ObservationCell';
 import ProducerChip from '@/components/dashboard/ProducerChip';
 import StatusToggle from '@/components/dashboard/StatusToggle';
+import { formatIsoDate } from '@/helpers/delivery-pace';
 import type { ProducerSummary } from '@/helpers/producers';
 import { formatDocument } from '@/helpers/utils';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
@@ -129,6 +130,12 @@ export default function SheetRowCard({
               <dt className="text-slate-400">Imóvel</dt>
               <dd className="truncate text-slate-700">{row.imovelRural || '—'}</dd>
             </div>
+            {row.hasDone && row.deliveredAt && (
+              <div className="flex min-w-0 gap-1">
+                <dt className="text-slate-400">Entregue em</dt>
+                <dd className="text-slate-700 tabular-nums">{formatIsoDate(row.deliveredAt)}</dd>
+              </div>
+            )}
           </dl>
         </div>
       </div>

@@ -241,6 +241,22 @@ Cabeçalhos atuais da planilha:
 > `SITUAÇÃO`…). Uma versão anterior assumia a coluna `F` e teria sobrescrito
 > todos os nomes de imóveis rurais.
 
+#### Coluna opcional: data da entrega
+
+Crie uma coluna com o cabeçalho `DATA ENTREGA` (também aceita `Data da
+entrega`, `Entregue em`…) em qualquer posição para ativar:
+
+- **Carimbo automático:** ao marcar um registro como entregue, o app grava a
+  data de hoje (horário de Brasília) como data de verdade (`dd/mm/aaaa`). Ao
+  voltar para pendente, a data é apagada. Reenviar "entregue" não muda a data
+  original. Datas digitadas à mão (`dd/mm/aaaa` ou `aaaa-mm-dd`) também são lidas.
+- **Ritmo da temporada:** o painel mostra as entregas por semana (últimas 8
+  semanas) e a data prevista de conclusão no ritmo atual.
+- **Data na exportação CSV** e em cada registro entregue.
+
+Sem a coluna, nada disso aparece e o resto funciona como antes. Registros já
+entregues antes da coluna existir ficam sem data.
+
 Para aceitar novas grafias, edite `COLUMN_ALIASES` em
 [`src/helpers/sheet-headers.ts`](./src/helpers/sheet-headers.ts) — nenhuma
 outra camada precisa mudar.

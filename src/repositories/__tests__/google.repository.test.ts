@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * google.repository against an in-memory sheet.
@@ -13,15 +13,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const HEADERS = ['Coluna 1', 'STATUS', 'CPF', 'NOME', 'CIB', 'IMOVEL RURAL', 'OBSERVAÇÕES'];
 
 const sheet = vi.hoisted(() => ({
-  grid: [] as (string | null)[][],
+  grid: [] as (string | number | null)[][],
   loaded: new Set<string>(),
   saves: 0,
   /** Rows appended to the history tab, and how they were sent. */
   history: null as null | { headers: string[]; rows: string[][]; rawFlags: boolean[] },
+  formats: new Map<string, unknown>(),
 }));
 
-function reset(rows: (string | null)[][]) {
-  sheet.grid = [HEADERS, ...rows].map((row) => [...row]);
+function reset(rows: (string | null)[][], headers: string[] = HEADERS) {
+  sheet.grid = [headers, ...rows].map((row) => [...row]);
+  sheet.formats.clear();
   sheet.loaded.clear();
   sheet.saves = 0;
   sheet.history = null;
@@ -68,7 +70,7 @@ vi.mock('google-spreadsheet', () => {
     async getRows() {
       return sheet.grid.slice(1).map((values, index) => ({
         rowNumber: index + 2,
-        get: (header: string) => values[HEADERS.indexOf(header)] ?? undefined,
+        get: (header: string) => values[(sheet.grid[0] ?? []).indexOf(header)] ?? undefined,
       }));
     },
     async loadCells(ranges: string | string[]) {
@@ -81,12 +83,15 @@ vi.mock('google-spreadsheet', () => {
         get value() {
           return sheet.grid[row]?.[column] ?? null;
         },
-        set value(next: string | null) {
+        set value(next: string | number | null) {
           const target = sheet.grid[row];
           if (target) target[column] = next;
         },
         get formattedValue() {
           return sheet.grid[row]?.[column] ?? null;
+        },
+        set numberFormat(format: unknown) {
+          sheet.formats.set(a1, format);
         },
       };
     },
@@ -265,5 +270,72 @@ describe('history log', () => {
 
   it('returns an empty list before anything was logged', async () => {
     expect(await history.readHistory({ limit: 10 })).toEqual([]);
+  });
+});
+
+describe('delivery date column', () => {
+  const WITH_DATE = [...HEADERS, 'DATA ENTREGA'];
+  const row = (status: string, cpf: string, name: string, date: string | null) => [
+    '',
+    status,
+    cpf,
+    name,
+    '1',
+    'X',
+    null,
+    date,
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T15:00:00Z'));
+    reset(
+      [
+        row('NÃO ENTREGUE', '111.444.777-35', 'ANA', null),
+        row('ENTREGUE', '529.982.247-25', 'BRUNO', '10/12/2026'),
+      ],
+      WITH_DATE
+    );
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('reads the date as ISO', async () => {
+    const rows = await repository.getSheet();
+    expect(rows.map((r) => r.deliveredAt)).toEqual([undefined, '2026-12-10']);
+  });
+
+  it('stamps today as a real date when a record is delivered', async () => {
+    const { ANA: ana } = await readTargets();
+    await repository.updateStatus(ana!, true);
+    expect(sheet.grid[1]?.[7]).toBe(46378); // 2026-12-22 as a Sheets serial
+    expect(sheet.formats.get('H2')).toEqual({ type: 'DATE', pattern: 'dd/mm/yyyy' });
+  });
+
+  it('clears it when the record goes back to pending', async () => {
+    const { BRUNO: bruno } = await readTargets();
+    await repository.updateStatus(bruno!, false);
+    expect(sheet.grid[2]?.[7]).toBeNull();
+  });
+
+  it('keeps the original date when "entregue" is sent again', async () => {
+    const { BRUNO: bruno } = await readTargets();
+    await repository.updateStatus(bruno!, true);
+    expect(sheet.grid[2]?.[7]).toBe('10/12/2026');
+  });
+
+  it('stamps every row of a bulk update', async () => {
+    const { ANA: ana, BRUNO: bruno } = await readTargets();
+    await repository.updateAllStatus([ana!, bruno!], true);
+    expect(sheet.grid[1]?.[7]).toBe(46378);
+    expect(sheet.grid[2]?.[7]).toBe('10/12/2026');
+  });
+
+  it('does nothing extra on a sheet without the column', async () => {
+    reset([ANA]);
+    const { ANA: ana } = await readTargets();
+    await repository.updateStatus(ana!, true);
+    expect(sheet.grid[1]).toHaveLength(HEADERS.length);
+    expect(sheet.formats.size).toBe(0);
   });
 });

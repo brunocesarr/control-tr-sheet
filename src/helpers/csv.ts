@@ -1,4 +1,5 @@
 import type { SheetRowData } from '@/interfaces/tr-sheet';
+import { formatIsoDate } from '@/helpers/delivery-pace';
 import { formatDocument } from '@/helpers/utils';
 
 /**
@@ -20,6 +21,7 @@ export const CSV_HEADERS = [
   'CIB',
   'IMÓVEL RURAL',
   'OBSERVAÇÕES',
+  'DATA ENTREGA',
 ] as const;
 
 /**
@@ -49,6 +51,7 @@ export function rowsToCsv(rows: readonly SheetRowData[]): string {
         escapeCell(row.cib),
         escapeCell(row.imovelRural),
         escapeCell(row.observations),
+        escapeCell(row.deliveredAt ? formatIsoDate(row.deliveredAt) : ''),
       ].join(DELIMITER)
     );
   }

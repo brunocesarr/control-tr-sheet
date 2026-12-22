@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { toast } from 'react-toastify';
 
+import { computeDeliveryPace, todayIso, type DeliveryPace } from '@/helpers/delivery-pace';
 import {
   buildProducerIndex,
   findFocusedProducer,
@@ -83,6 +84,11 @@ export interface SheetContextValue {
   response: SheetRowData[];
   totalRows: number;
   stats: SheetStats;
+  /**
+   * Season pace from the DATA ENTREGA column; null when the sheet has no
+   * dated deliveries (column missing or not used yet).
+   */
+  deliveryPace: DeliveryPace | null;
 
   filter: SheetFilter;
   /** True while results still reflect an older keyword than the one typed. */
@@ -273,6 +279,9 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     setRequestedPage(1);
   }, []);
 
+  /** Whether the sheet carries delivery dates at all (optional column). */
+  const tracksDeliveryDates = useMemo(() => data.some((row) => row.deliveredAt), [data]);
+
   /** Computed over the FULL dataset — stats must not shift when filtering. */
   const stats = useMemo<SheetStats>(() => {
     let done = 0;
@@ -291,6 +300,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       completion: data.length === 0 ? 0 : Math.round((done / data.length) * 100),
     };
   }, [data]);
+
+  const deliveryPace = useMemo(() => {
+    if (!tracksDeliveryDates) return null;
+    const dates = data.filter((row) => row.hasDone).map((row) => row.deliveredAt);
+    return computeDeliveryPace(dates, stats.pending);
+  }, [tracksDeliveryDates, data, stats.pending]);
 
   const filteredValues = useMemo(() => {
     const needle = normaliseText(deferredKeyword);
@@ -389,7 +404,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     onMutate: async ({ row, hasDone }) => {
       markPending(row.cellRange, true);
       await queryClient.cancelQueries({ queryKey: SHEET_QUERY_KEY });
-      patchRow(row.cellRange, { hasDone, status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE' });
+      patchRow(row.cellRange, {
+        hasDone,
+        status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+        // Mirrors the server: stamped on delivery, cleared on pending.
+        ...(tracksDeliveryDates && { deliveredAt: hasDone ? todayIso() : undefined }),
+      });
     },
     /**
      * Rolls back only this row. Restoring a whole-list snapshot (as before)
@@ -400,6 +420,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       patchRow(row.cellRange, {
         hasDone: row.hasDone,
         status: row.hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+        deliveredAt: row.deliveredAt,
       });
       toast.error((mutationError as Error).message || 'Não foi possível atualizar o status.');
       void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
@@ -573,6 +594,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       response: filteredValues,
       totalRows: data.length,
       stats,
+      deliveryPace,
       filter,
       setStatusFilter,
       setPageSize: changePageSize,
@@ -613,6 +635,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       filteredValues,
       data.length,
       stats,
+      deliveryPace,
       filter,
       setStatusFilter,
       changePageSize,

@@ -6,6 +6,7 @@ import {
   type GoogleSpreadsheetWorksheet,
 } from 'google-spreadsheet';
 
+import { isoToSheetSerial, parseSheetDate, todayIso } from '@/helpers/delivery-pace';
 import { RowMismatchError, rowIdentityKey } from '@/helpers/row-identity';
 import { normaliseObservation, rowNumberFromA1 } from '@/helpers/sheet-observations';
 
@@ -176,6 +177,38 @@ function rowNumberOf(cellRange: string): number {
   return rowNumber;
 }
 
+/**
+ * The optional DATA ENTREGA cell of a row, or null when the sheet has no
+ * such column (the feature then simply stays off).
+ */
+function deliveryDateRange(headers: HeaderResolver, cellRange: string): string | null {
+  const match = headers.find(COLUMN_ALIASES.deliveredAt);
+  return match ? `${match.letter}${rowNumberOf(cellRange)}` : null;
+}
+
+/**
+ * Stamps today's date when a record becomes delivered, clears it when it goes
+ * back to pending, and leaves it alone when the status did not change (a
+ * re-sent "entregue" must not move the original date). Written as a real date
+ * so the column sorts and filters as dates in Google Sheets.
+ */
+function stampDeliveryDate(
+  worksheet: GoogleSpreadsheetWorksheet,
+  range: string | null,
+  wasDone: boolean,
+  hasDone: boolean,
+  today: string
+): void {
+  if (!range || wasDone === hasDone) return;
+  const cell = worksheet.getCellByA1(range);
+  if (hasDone) {
+    cell.value = isoToSheetSerial(today);
+    cell.numberFormat = { type: 'DATE', pattern: 'dd/mm/yyyy' };
+  } else {
+    cell.value = null;
+  }
+}
+
 /** Every identity range for these targets, to load alongside the cells being written. */
 function identityRangesFor(headers: HeaderResolver, targets: readonly RowTarget[]): string[] {
   return targets.flatMap(({ cellRange }) =>
@@ -247,6 +280,7 @@ async function readSheet(): Promise<RawSheetRow[]> {
           cib: cib || undefined,
           imovelRural: headers.read(row, COLUMN_ALIASES.imovelRural) || undefined,
           observations: headers.read(row, COLUMN_ALIASES.observations) || undefined,
+          deliveredAt: parseSheetDate(headers.read(row, COLUMN_ALIASES.deliveredAt)) ?? undefined,
         } satisfies RawSheetRow;
       })
       // Trailing blank rows are common in shared sheets — drop them.
@@ -264,16 +298,27 @@ async function writeStatus(target: RowTarget, hasDone: boolean): Promise<SheetCh
 
   assertRangeTargetsStatusColumn(cellRange, statusHeader);
 
-  // One loadCells call for the status cell and the row's identity cells.
-  await withRetry(() => worksheet.loadCells([cellRange, ...identityRangesFor(headers, [target])]));
+  const dateRange = deliveryDateRange(headers, cellRange);
+
+  // One loadCells call for the status cell, the row's identity cells and the
+  // optional delivery date.
+  await withRetry(() =>
+    worksheet.loadCells([
+      cellRange,
+      ...identityRangesFor(headers, [target]),
+      ...(dateRange ? [dateRange] : []),
+    ])
+  );
   const identity = assertRowIdentity(worksheet, headers, target);
 
   const cell = worksheet.getCellByA1(cellRange);
   const labels = serverEnv.sheetStatusLabels;
-  const before = toDisplayStatus(parseStatus(cell.value), labels);
+  const wasDone = parseStatus(cell.value);
+  const before = toDisplayStatus(wasDone, labels);
 
   const format = resolveWriteFormat(cell.value);
   cell.value = toCellValue(hasDone, format, labels);
+  stampDeliveryDate(worksheet, dateRange, wasDone, hasDone, todayIso());
 
   await withRetry(() => worksheet.saveUpdatedCells());
 
@@ -304,18 +349,27 @@ async function writeAllStatus(targets: RowTarget[], hasDone: boolean): Promise<S
   const cellRanges = targets.map((target) => target.cellRange);
   cellRanges.forEach((range) => assertRangeTargetsStatusColumn(range, statusHeader));
 
+  const dateRanges = cellRanges.map((range) => deliveryDateRange(headers, range));
+
   await withRetry(() =>
-    worksheet.loadCells([...cellRanges, ...identityRangesFor(headers, targets)])
+    worksheet.loadCells([
+      ...cellRanges,
+      ...identityRangesFor(headers, targets),
+      ...dateRanges.filter((range): range is string => range !== null),
+    ])
   );
   // Check every row before touching any cell: all-or-nothing.
   const identities = targets.map((target) => assertRowIdentity(worksheet, headers, target));
 
   const labels = serverEnv.sheetStatusLabels;
   const after = toDisplayStatus(hasDone, labels);
+  const today = todayIso();
   const changes = targets.map((target, index): SheetChange => {
     const cell = worksheet.getCellByA1(target.cellRange);
-    const before = toDisplayStatus(parseStatus(cell.value), labels);
+    const wasDone = parseStatus(cell.value);
+    const before = toDisplayStatus(wasDone, labels);
     cell.value = toCellValue(hasDone, resolveWriteFormat(cell.value), labels);
+    stampDeliveryDate(worksheet, dateRanges[index] ?? null, wasDone, hasDone, today);
     return {
       row: rowNumberOf(target.cellRange),
       rowKey: target.rowKey,

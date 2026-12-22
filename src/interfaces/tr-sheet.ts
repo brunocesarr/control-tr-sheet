@@ -29,6 +29,11 @@ export type SheetRowData = {
   imovelRural?: string;
   observations?: string;
   /**
+   * Delivery date, ISO 'YYYY-MM-DD', from the optional DATA ENTREGA column.
+   * Stamped by the app when a record is marked as delivered.
+   */
+  deliveredAt?: string;
+  /**
    * DERIVED — computed in sheet.service.ts, not stored in the spreadsheet.
    *
    * Which document the CPF column actually holds, by length. 'unknown' means

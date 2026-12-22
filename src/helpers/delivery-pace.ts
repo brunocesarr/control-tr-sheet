@@ -1,0 +1,143 @@
+/**
+ * Delivery dates: parsing what the sheet holds, writing today's date, and
+ * turning the dates into a season pace ("38 per week, ~6 weeks to go").
+ *
+ * Dates travel as ISO 'YYYY-MM-DD' strings everywhere in the app; only the
+ * spreadsheet cell holds a Sheets date serial (so the column sorts and
+ * filters as dates in Google Sheets).
+ */
+
+const TIME_ZONE = 'America/Sao_Paulo';
+const DAY_MS = 86_400_000;
+
+/** Today's date in Brasília, as 'YYYY-MM-DD'. */
+export function todayIso(now: Date = new Date()): string {
+  return now.toLocaleDateString('sv-SE', { timeZone: TIME_ZONE });
+}
+
+function isValidIso(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/**
+ * Reads what a person or the app put in the date column: 'dd/mm/yyyy',
+ * 'dd/mm/yy', 'yyyy-mm-dd' (optionally followed by a time). Anything else
+ * is treated as "no date" rather than guessed.
+ */
+export function parseSheetDate(value: string | null | undefined): string | null {
+  const text = (value ?? '').trim();
+  if (!text) return null;
+
+  let year: number;
+  let month: number;
+  let day: number;
+
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
+  const br = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/.exec(text);
+  if (iso) {
+    [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  } else if (br) {
+    [day, month, year] = [Number(br[1]), Number(br[2]), Number(br[3])];
+    if (year < 100) year += 2000;
+  } else {
+    return null;
+  }
+
+  return isValidIso(year, month, day) ? `${year}-${pad(month)}-${pad(day)}` : null;
+}
+
+/** Google Sheets date serial: days since 1899-12-30. */
+export function isoToSheetSerial(iso: string): number {
+  const [year, month, day] = iso.split('-').map(Number);
+  return Math.round(
+    (Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1) - Date.UTC(1899, 11, 30)) / DAY_MS
+  );
+}
+
+/** 'YYYY-MM-DD' → 'dd/mm/yyyy' for display. */
+export function formatIsoDate(iso: string, withYear = true): string {
+  const [year, month, day] = iso.split('-');
+  return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
+}
+
+/** Monday (ISO week start) of the week containing `iso`, as an ISO date. */
+function weekStart(iso: string): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
+  const offset = (date.getUTCDay() + 6) % 7; // Monday = 0
+  return new Date(date.getTime() - offset * DAY_MS).toISOString().slice(0, 10);
+}
+
+export interface WeekBucket {
+  /** Monday of the week, ISO. */
+  start: string;
+  count: number;
+}
+
+export interface DeliveryPace {
+  /** Oldest first, ending with the current week. */
+  weeks: WeekBucket[];
+  /** Average deliveries per week over the last full weeks (excludes this one). */
+  perWeek: number;
+  /** Weeks needed to clear `pending` at that pace; null without a pace. */
+  weeksToFinish: number | null;
+  /** ISO date the pace projects completion on; null without a pace. */
+  projectedFinish: string | null;
+  /** How many records carry a date at all. */
+  dated: number;
+}
+
+/**
+ * Season pace from the delivery dates.
+ *
+ * The average uses the last `basis` FULL weeks: the current week is still
+ * filling up and would drag the pace down every Monday.
+ */
+export function computeDeliveryPace(
+  deliveredDates: readonly (string | null | undefined)[],
+  pending: number,
+  {
+    today = todayIso(),
+    weeks = 8,
+    basis = 4,
+  }: { today?: string; weeks?: number; basis?: number } = {}
+): DeliveryPace {
+  const currentWeek = weekStart(today);
+  const buckets: WeekBucket[] = [];
+  for (let index = weeks - 1; index >= 0; index -= 1) {
+    const start = new Date(Date.parse(`${currentWeek}T00:00:00Z`) - index * 7 * DAY_MS)
+      .toISOString()
+      .slice(0, 10);
+    buckets.push({ start, count: 0 });
+  }
+
+  const byStart = new Map(buckets.map((bucket) => [bucket.start, bucket]));
+  let dated = 0;
+  for (const iso of deliveredDates) {
+    if (!iso) continue;
+    dated += 1;
+    const bucket = byStart.get(weekStart(iso));
+    if (bucket) bucket.count += 1;
+  }
+
+  const fullWeeks = buckets.slice(0, -1).slice(-basis);
+  const perWeek =
+    fullWeeks.length === 0
+      ? 0
+      : fullWeeks.reduce((sum, bucket) => sum + bucket.count, 0) / fullWeeks.length;
+
+  const weeksToFinish = perWeek > 0 ? Math.ceil(pending / perWeek) : pending === 0 ? 0 : null;
+  const projectedFinish =
+    weeksToFinish === null
+      ? null
+      : new Date(Date.parse(`${today}T00:00:00Z`) + weeksToFinish * 7 * DAY_MS)
+          .toISOString()
+          .slice(0, 10);
+
+  return { weeks: buckets, perWeek, weeksToFinish, projectedFinish, dated };
+}

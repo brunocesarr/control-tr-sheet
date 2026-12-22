@@ -22,6 +22,7 @@ import Pagination from '@/components/Pagination';
 import Skeleton from '@/components/Skeleton';
 import { rowContainer, rowItem, springSnappy } from '@/configs/motion';
 import { SheetContext } from '@/contexts/useSheetContext';
+import { formatIsoDate } from '@/helpers/delivery-pace';
 import type { SortKey } from '@/helpers/sheet-sort';
 import { formatDocument } from '@/helpers/utils';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
@@ -348,6 +349,13 @@ export default function Table() {
                           disabled={isRowBusy}
                           onToggle={() => void updateStatus(row)}
                         />
+                        {row.hasDone && row.deliveredAt && (
+                          <span
+                            title={`Entregue em ${formatIsoDate(row.deliveredAt)}`}
+                            className="mt-1 block pl-11 text-[11px] text-slate-500 tabular-nums">
+                            {formatIsoDate(row.deliveredAt, false)}
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-4 py-3 font-medium text-slate-900">
