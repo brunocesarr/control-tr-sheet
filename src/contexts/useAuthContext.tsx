@@ -1,7 +1,7 @@
 'use client';
 
 import type { Models } from 'appwrite';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
   createContext,
   useCallback,
@@ -14,6 +14,7 @@ import {
 
 import { ID, account } from '@/configs/appwrite';
 import { rethrowTranslated } from '@/helpers/appwrite-errors';
+import { readSearchParam } from '@/hooks/useSearchParam';
 
 /**
  * Auth is a two-step handshake:
@@ -28,6 +29,48 @@ import { rethrowTranslated } from '@/helpers/appwrite-errors';
 const SESSION_ENDPOINT = '/api/v1/auth/session';
 /** Our cookie lives 1h; refresh comfortably before that. */
 const REFRESH_INTERVAL_MS = 45 * 60 * 1000;
+/**
+ * On page load, reuse the existing cookie when it still has at least this long
+ * to live. Below it, mint a fresh one so the 45-minute refresh timer (which
+ * restarts on every load) always fires before the cookie expires.
+ */
+const MIN_REMAINING_SESSION_MS = 15 * 60 * 1000;
+
+interface ServerSessionState {
+  authenticated: boolean;
+  userId?: string;
+  isAdmin?: boolean;
+  expiresAt?: string;
+}
+
+/** Reads the httpOnly cookie's claims through the server. Never throws. */
+async function readServerSession(): Promise<ServerSessionState> {
+  try {
+    const response = await fetch(SESSION_ENDPOINT, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) return { authenticated: false };
+    return (await response.json()) as ServerSessionState;
+  } catch {
+    return { authenticated: false };
+  }
+}
+
+/**
+ * True when the cookie already matches this Appwrite user and role and will
+ * not expire soon, so createJWT() + POST can be skipped on this page load.
+ */
+function canReuseServerSession(
+  session: ServerSessionState,
+  user: Models.User<Models.Preferences>
+): boolean {
+  if (!session.authenticated || !session.expiresAt) return false;
+  if (session.userId !== user.$id) return false;
+  if (session.isAdmin !== (user.labels?.includes('admin') ?? false)) return false;
+  return new Date(session.expiresAt).getTime() - Date.now() > MIN_REMAINING_SESSION_MS;
+}
 
 export interface AuthContextValue {
   isLoading: boolean;
@@ -49,7 +92,6 @@ export const AuthContext = createContext<AuthContextValue>({} as AuthContextValu
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
   const [isLoading, setIsLoading] = useState(true);
   const [loggedInUser, setLoggedInUser] = useState<Models.User<Models.Preferences> | null>(null);
@@ -88,14 +130,22 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [syncServerSession, clearServerSession]);
 
-  /** Bootstrap on mount. */
+  /**
+   * Bootstrap on mount.
+   *
+   * Previously this always ran account.get() → createJWT() → POST session,
+   * three sequential round trips on every page load. The cookie check runs in
+   * parallel with account.get(), and the JWT exchange only happens when the
+   * cookie is missing, belongs to someone else, has a stale role, or is close
+   * to expiring.
+   */
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
-        const user = await account.get();
-        await syncServerSession();
+        const [user, serverSession] = await Promise.all([account.get(), readServerSession()]);
+        if (!canReuseServerSession(serverSession, user)) await syncServerSession();
         if (!cancelled) setLoggedInUser(user);
       } catch {
         if (!cancelled) setLoggedInUser(null);
@@ -127,15 +177,14 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [loggedInUser, refreshSession]);
 
   /** Only same-origin absolute paths are honoured — blocks open redirects. */
-  const resolveRedirect = useCallback(
-    (user: Models.User<Models.Preferences>) => {
-      const requested = searchParams.get('redirectTo');
-      const isSafe = requested?.startsWith('/') && !requested.startsWith('//');
-      if (isSafe) return requested;
-      return user.labels?.includes('admin') ? '/home' : '/profile';
-    },
-    [searchParams]
-  );
+  const resolveRedirect = useCallback((user: Models.User<Models.Preferences>) => {
+    // Read at call time instead of via useSearchParams(), which would force
+    // every page under this provider to bail out of prerendering.
+    const requested = readSearchParam('redirectTo');
+    const isSafe = requested?.startsWith('/') && !requested.startsWith('//');
+    if (isSafe) return requested;
+    return user.labels?.includes('admin') ? '/home' : '/profile';
+  }, []);
 
   const login = useCallback(
     async (email: string, password: string) => {

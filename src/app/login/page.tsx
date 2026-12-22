@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useContext, useState } from 'react';
 
 import AuthShell from '@/components/auth/AuthShell';
@@ -10,10 +9,10 @@ import SubmitButton from '@/components/auth/SubmitButton';
 import TextField from '@/components/auth/TextField';
 import { AuthContext } from '@/contexts/useAuthContext';
 import { validateEmail } from '@/helpers/validators';
+import { useSearchParam } from '@/hooks/useSearchParam';
 
 export default function LoginPage() {
   const { login } = useContext(AuthContext);
-  const searchParams = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,9 +20,11 @@ export default function LoginPage() {
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const sessionExpired = searchParams.get('reason') === 'expired';
-  const justRegistered = searchParams.get('reason') === 'registered';
-  const passwordReset = searchParams.get('reason') === 'reset';
+  // Read after hydration, so /login stays fully prerendered (see useSearchParam).
+  const reason = useSearchParam('reason');
+  const sessionExpired = reason === 'expired';
+  const justRegistered = reason === 'registered';
+  const passwordReset = reason === 'reset';
 
   const emailError = touched.email && !validateEmail(email) ? 'Informe um e-mail válido.' : '';
   const passwordError = touched.password && !password ? 'Informe sua senha.' : '';
@@ -48,7 +49,7 @@ export default function LoginPage() {
   };
 
   /** Preserve the original destination when bouncing between auth screens. */
-  const redirectTo = searchParams.get('redirectTo');
+  const redirectTo = useSearchParam('redirectTo');
   const withRedirect = (path: string) =>
     redirectTo ? `${path}?redirectTo=${encodeURIComponent(redirectTo)}` : path;
 

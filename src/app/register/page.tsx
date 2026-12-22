@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useContext, useState } from 'react';
 
 import AuthShell from '@/components/auth/AuthShell';
@@ -11,10 +10,10 @@ import SubmitButton from '@/components/auth/SubmitButton';
 import TextField from '@/components/auth/TextField';
 import { AuthContext } from '@/contexts/useAuthContext';
 import { validateEmail, validateName, validatePassword } from '@/helpers/validators';
+import { useSearchParam } from '@/hooks/useSearchParam';
 
 export default function RegisterPage() {
   const { register } = useContext(AuthContext);
-  const searchParams = useSearchParams();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -63,7 +62,7 @@ export default function RegisterPage() {
     }
   };
 
-  const redirectTo = searchParams.get('redirectTo');
+  const redirectTo = useSearchParam('redirectTo');
   const loginHref = redirectTo ? `/login?redirectTo=${encodeURIComponent(redirectTo)}` : '/login';
 
   return (

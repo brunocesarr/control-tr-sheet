@@ -2,11 +2,39 @@ import { cookies } from 'next/headers';
 
 import { createScopedClient } from '@/configs/appwrite';
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
-import { jsonError } from '@/helpers/auth.server';
+import { getSessionClaims, jsonError } from '@/helpers/auth.server';
 import { sessionCookieOptions, signSessionToken } from '@/helpers/jwt';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+/**
+ * GET /api/v1/auth/session
+ *
+ * Reports whether the httpOnly cookie is valid, for whom, and until when. The
+ * browser cannot read the cookie itself, and knowing this lets AuthProvider
+ * skip the createJWT() + POST exchange on page loads where the cookie is still
+ * good. Returns no secrets: only the user id, the role flag and the expiry.
+ */
+export async function GET() {
+  const claims = await getSessionClaims();
+  if (!claims) {
+    return Response.json(
+      { authenticated: false },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
+  return Response.json(
+    {
+      authenticated: true,
+      userId: claims.sub,
+      isAdmin: claims.isAdmin,
+      expiresAt: claims.exp ? new Date(claims.exp * 1000).toISOString() : undefined,
+    },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
+}
 
 /**
  * POST /api/v1/auth/session
