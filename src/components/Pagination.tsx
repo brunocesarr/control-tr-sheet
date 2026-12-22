@@ -1,7 +1,9 @@
 'use client';
 
 import { useMemo } from 'react';
-import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+import { MdChevronLeft, MdChevronRight, MdExpandMore } from 'react-icons/md';
+
+import { PAGE_SIZE_OPTIONS } from '@/hooks/usePersistedPageSize';
 
 interface PaginationProps {
   page: number;
@@ -9,6 +11,8 @@ interface PaginationProps {
   totalPages: number;
   totalItems: number;
   changePage: (page: number) => void;
+  /** When given, a "por página" picker is shown (moved here from the filters). */
+  changePageSize?: (pageSize: number) => void;
 }
 
 const ELLIPSIS = '…' as const;
@@ -36,6 +40,7 @@ export default function Pagination({
   totalPages,
   totalItems,
   changePage,
+  changePageSize,
 }: PaginationProps) {
   const tokens = useMemo(() => buildPageTokens(page, totalPages), [page, totalPages]);
 
@@ -50,11 +55,37 @@ export default function Pagination({
     <nav
       aria-label="Paginação"
       className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row">
-      <p className="text-xs text-slate-600 tabular-nums">
-        Mostrando <span className="font-medium text-slate-900">{firstItem}</span>–
-        <span className="font-medium text-slate-900">{lastItem}</span> de{' '}
-        <span className="font-medium text-slate-900">{totalItems}</span>
-      </p>
+      <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start sm:gap-4">
+        <p className="text-xs text-slate-600 tabular-nums">
+          <span className="font-medium text-slate-900">{firstItem}</span>–
+          <span className="font-medium text-slate-900">{lastItem}</span> de{' '}
+          <span className="font-medium text-slate-900">{totalItems.toLocaleString('pt-BR')}</span>
+        </p>
+
+        {/* Page size is a footer decision (how much to see at once), not a
+            filter, so it lives next to the page controls it affects. */}
+        {changePageSize && (
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <span className="whitespace-nowrap">Por página</span>
+            <span className="relative">
+              <select
+                value={pageSize}
+                onChange={(event) => changePageSize(Number(event.target.value))}
+                className="h-10 cursor-pointer appearance-none rounded-lg border border-slate-200 bg-white pr-7 pl-2.5 text-sm text-slate-900 tabular-nums focus-ring transition-colors hover:border-slate-300 sm:h-8">
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              <MdExpandMore
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-base text-slate-400"
+              />
+            </span>
+          </label>
+        )}
+      </div>
 
       <div className="flex w-full items-center justify-between gap-1 sm:w-auto sm:justify-end">
         <button

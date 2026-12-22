@@ -39,7 +39,8 @@ export default function ExportPdfButton({
 
   const className =
     variant === 'selection'
-      ? 'inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300'
+      ? // Sits on the dark selection bar: white-on-glass like its siblings.
+        'inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white focus-ring transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9'
       : 'inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
 
   return (
@@ -63,7 +64,7 @@ export default function ExportPdfButton({
           </>
         ) : (
           <>
-            <MdPictureAsPdf aria-hidden className="text-base" /> PDF
+            <MdPictureAsPdf aria-hidden className="shrink-0 text-base" /> PDF
           </>
         )}
       </m.button>

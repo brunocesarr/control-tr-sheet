@@ -12,7 +12,8 @@ import { pluralise } from '@/helpers/utils';
 import ExportPdfButton from './ExportPdfButton';
 
 /**
- * Now a floating action bar pinned to the bottom of the viewport.
+ * Action bar for the current selection, pinned to the bottom of the viewport
+ * (a full-width sheet on phones, a floating pill from `sm`).
  *
  * Inline, it pushed the table down every time a checkbox was ticked — the row
  * you just clicked jumped out from under the cursor. Floating keeps the table
@@ -30,38 +31,54 @@ export default function SelectionBar() {
       <AnimatePresence>
         {count > 0 && (
           <m.div
-            role="status"
+            role="region"
+            aria-label="Ações da seleção"
             initial={{ opacity: 0, y: 28, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={springPanel}
-            className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4 sm:bottom-6">
-            <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/95 px-3 py-2.5 shadow-overlay backdrop-blur-md sm:px-4">
-              <span className="flex items-center gap-2 pl-1 text-sm font-medium text-white">
-                <m.span
-                  key={count}
-                  initial={{ scale: 0.6, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={springSnap}
-                  className="grid size-6 place-items-center rounded-full bg-emerald-500 text-xs font-bold text-white tabular-nums">
-                  {count}
-                </m.span>
-                <span className="hidden sm:inline">
-                  {pluralise(count, 'registro selecionado', 'registros selecionados')}
+            // Phones: a full-width sheet on the bottom edge (safe-area aware),
+            // where the thumb is. From `sm`: the floating pill.
+            className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center sm:bottom-6 sm:px-4">
+            <div className="pointer-events-auto flex w-full flex-col gap-2.5 rounded-t-2xl border-t border-white/10 bg-slate-900/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-overlay backdrop-blur-md sm:w-auto sm:flex-row sm:items-center sm:gap-3 sm:rounded-2xl sm:border sm:px-3 sm:py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <span
+                  aria-live="polite"
+                  className="flex items-center gap-2 pl-1 text-sm font-medium text-white">
+                  <m.span
+                    key={count}
+                    initial={{ scale: 0.6, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={springSnap}
+                    className="grid h-6 min-w-6 place-items-center rounded-full bg-emerald-500 px-1.5 text-xs font-bold text-white tabular-nums">
+                    {count}
+                  </m.span>
+                  {pluralise(count, 'selecionado', 'selecionados')}
                 </span>
-              </span>
+
+                {/* Phones: clear sits on the summary line, top right. */}
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  className="-mr-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-300 focus-ring transition hover:bg-white/10 hover:text-white sm:hidden">
+                  Limpar
+                </button>
+              </div>
 
               <span aria-hidden className="hidden h-6 w-px bg-white/10 sm:block" />
 
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Three equal buttons on phones (no wrapping at 320px). */}
+              <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
                 <m.button
                   type="button"
                   whileTap={{ scale: 0.96 }}
                   transition={springSnap}
                   onClick={() => setPending({ hasDone: true })}
                   disabled={isMutating}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white focus-ring transition hover:bg-emerald-500 disabled:opacity-50">
-                  <MdDoneAll aria-hidden /> Marcar entregue
+                  className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white focus-ring transition hover:bg-emerald-500 disabled:opacity-50 sm:h-9">
+                  <MdDoneAll aria-hidden className="shrink-0 text-base" />
+                  <span className="sm:hidden">Entregue</span>
+                  <span className="hidden sm:inline">Marcar entregue</span>
                 </m.button>
 
                 <m.button
@@ -70,8 +87,10 @@ export default function SelectionBar() {
                   transition={springSnap}
                   onClick={() => setPending({ hasDone: false })}
                   disabled={isMutating}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-amber-200 focus-ring transition hover:bg-white/10 disabled:opacity-50">
-                  <MdRemoveDone aria-hidden /> Marcar pendente
+                  className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-amber-200 focus-ring transition hover:bg-white/10 disabled:opacity-50 sm:h-9">
+                  <MdRemoveDone aria-hidden className="shrink-0 text-base" />
+                  <span className="sm:hidden">Pendente</span>
+                  <span className="hidden sm:inline">Marcar pendente</span>
                 </m.button>
 
                 <ExportPdfButton rows={selectedRows} variant="selection" />
@@ -80,7 +99,7 @@ export default function SelectionBar() {
                   type="button"
                   onClick={clearSelection}
                   aria-label="Limpar seleção"
-                  className="rounded-lg p-2 text-slate-400 focus-ring transition hover:bg-white/10 hover:text-white">
+                  className="hidden size-9 place-items-center rounded-lg text-slate-400 focus-ring transition hover:bg-white/10 hover:text-white sm:grid">
                   <MdClose aria-hidden />
                 </button>
               </div>

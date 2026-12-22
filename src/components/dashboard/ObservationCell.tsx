@@ -36,13 +36,13 @@ export default function ObservationCell({
       title={hasValue ? observations : 'Adicionar observação'}
       aria-label={`${hasValue ? 'Editar' : 'Adicionar'} observação de ${name}`}
       className={`group flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 ${
-        variant === 'card' ? 'border border-dashed border-slate-300' : ''
+        variant === 'card' ? 'min-h-10 border border-dashed border-slate-300 py-2' : ''
       }`}>
       {hasValue ? (
         <>
           <span
             className={`min-w-0 flex-1 text-slate-600 ${
-              variant === 'table' ? 'truncate text-sm' : 'text-xs'
+              variant === 'table' ? 'truncate text-sm' : 'line-clamp-2 text-xs'
             }`}>
             {observations}
           </span>

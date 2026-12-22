@@ -111,6 +111,15 @@ body {
   }
 }
 
+/* Horizontal chip rows on phones: scrollable, without a scrollbar that would
+   eat vertical space under the chips. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Sheen used by the progress bar. Paused under reduced-motion.
    The element starts at left:-100% and is half the bar wide, so it must travel
    400% of its own width to cross the whole bar (200% stopped mid-way). */

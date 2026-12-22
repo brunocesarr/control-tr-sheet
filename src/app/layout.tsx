@@ -26,7 +26,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0f172a',
+  // White, to match the light page header (mobile browser chrome blends in).
+  themeColor: '#ffffff',
+  // Lets env(safe-area-inset-bottom) report the iPhone home indicator, which
+  // the selection bar pads around.
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

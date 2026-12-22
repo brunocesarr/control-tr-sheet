@@ -36,12 +36,13 @@ interface Column {
 
 const COLUMNS: Column[] = [
   { key: 'status', label: 'Status', sortable: true, className: 'w-24' },
-  { key: 'name', label: 'Nome', sortable: true, className: 'min-w-44' },
-  // w-56: a masked CNPJ plus its badges, on one line (the value is nowrap).
-  { key: 'cpf', label: 'CPF / CNPJ', sortable: true, className: 'w-56' },
+  // Name and property are the free-text columns: they share what is left.
+  { key: 'name', label: 'Nome', sortable: true, className: 'min-w-52' },
+  // w-48: a masked CPF + copy fits; a CNPJ with badges may wrap its badges.
+  { key: 'cpf', label: 'CPF / CNPJ', sortable: true, className: 'w-48' },
   { key: 'cib', label: 'CIB', sortable: true, className: 'w-36' },
-  { key: 'imovelRural', label: 'Imóvel Rural', sortable: true },
-  { key: 'observations', label: 'Observações', sortable: false, className: 'w-52' },
+  { key: 'imovelRural', label: 'Imóvel Rural', sortable: true, className: 'min-w-48' },
+  { key: 'observations', label: 'Observações', sortable: false, className: 'w-44' },
 ];
 
 const SHELL = 'overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card';
@@ -50,8 +51,13 @@ const SHELL = 'overflow-hidden rounded-2xl border border-slate-200 bg-white shad
  * Copy buttons: slate-300 on white was ~1.5:1 contrast, practically invisible.
  * p-1 also takes the hit area from ~18px to ~24px.
  */
+/**
+ * Copy buttons sit at 60% until their row is hovered: visible enough to be
+ * discovered (and always full strength on keyboard focus), but six of them per
+ * row no longer compete with the data at rest.
+ */
 const COPY_BUTTON =
-  'rounded-md p-1 text-slate-400 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-700';
+  'rounded-md p-1 text-slate-400 opacity-60 focus-ring transition group-hover/row:opacity-100 hover:bg-slate-100 hover:text-slate-700 focus-visible:opacity-100';
 
 /**
  * The six-column table needs ~900px. Below `lg` (1024px) the cards are used,
@@ -85,6 +91,7 @@ export default function Table() {
     isPageFullySelected,
     updateStatus,
     updateObservations,
+    setPageSize,
   } = useContext(SheetContext);
 
   const { copy, copiedKey } = useCopyToClipboard();
@@ -148,13 +155,13 @@ export default function Table() {
       <div className={SHELL}>
         <div className="hidden lg:block">
           <table className="w-full min-w-[900px]">
-            <thead className="bg-slate-900">
+            <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
-                <th className="w-10 px-4 py-3.5" />
+                <th className="w-10 px-4 py-3" />
                 {COLUMNS.map((column) => (
                   <th
                     key={column.key}
-                    className="px-4 py-3.5 text-left text-xs font-medium text-white">
+                    className="px-4 py-3 text-left text-xs font-medium tracking-wide text-slate-500 uppercase">
                     {column.label}
                   </th>
                 ))}
@@ -163,11 +170,11 @@ export default function Table() {
             <tbody className="divide-y divide-slate-100">
               {Array.from({ length: Math.min(filter.pageSize, 10) }).map((_, index) => (
                 <tr key={index}>
-                  <td className="px-4 py-3.5">
+                  <td className="px-4 py-3">
                     <Skeleton className="h-4 w-4" />
                   </td>
                   {COLUMNS.map((column) => (
-                    <td key={column.key} className="px-4 py-3.5">
+                    <td key={column.key} className="px-4 py-3">
                       <Skeleton className="h-4" />
                     </td>
                   ))}
@@ -176,9 +183,13 @@ export default function Table() {
             </tbody>
           </table>
         </div>
-        <div className="flex flex-col gap-4 p-4 lg:hidden">
+        <div className="flex flex-col divide-y divide-slate-100 lg:hidden">
           {Array.from({ length: 5 }).map((_, index) => (
-            <Skeleton key={index} className="h-28 rounded-2xl" />
+            <div key={index} className="flex flex-col gap-2.5 p-4">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-8 w-full rounded-lg" />
+            </div>
           ))}
         </div>
       </div>
@@ -205,9 +216,9 @@ export default function Table() {
       return <MdSwapVert aria-hidden className="opacity-0 transition group-hover:opacity-60" />;
     }
     return sort.direction === 'asc' ? (
-      <MdArrowUpward aria-hidden className="text-emerald-400" />
+      <MdArrowUpward aria-hidden className="text-emerald-600" />
     ) : (
-      <MdArrowDownward aria-hidden className="text-emerald-400" />
+      <MdArrowDownward aria-hidden className="text-emerald-600" />
     );
   };
 
@@ -229,15 +240,18 @@ export default function Table() {
             ref={scrollRef}
             className="max-h-[calc(100dvh-9.5rem)] min-h-80 scrollbar-slim overflow-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-900 text-xs tracking-wide text-white uppercase shadow-sm">
+              {/* Light header: a slate-900 bar under a dark header next to a
+                  dark sidebar was three heavy blocks. The column labels are
+                  secondary to the data, so they read as quiet slate-500. */}
+              <thead className="sticky top-0 z-10 bg-slate-50/95 text-xs tracking-wide text-slate-500 uppercase shadow-[inset_0_-1px_0_var(--color-slate-200)] backdrop-blur">
                 <tr>
-                  <th scope="col" className="w-10 px-4 py-3.5">
+                  <th scope="col" className="w-10 px-4 py-3">
                     <input
                       type="checkbox"
                       checked={isPageFullySelected}
                       onChange={toggleSelectAllOnPage}
                       aria-label="Selecionar todos nesta página"
-                      className="size-4 rounded border-slate-500 bg-slate-800 text-emerald-500 focus:ring-emerald-500"
+                      className="size-4 cursor-pointer accent-emerald-600 focus-ring"
                     />
                   </th>
                   {COLUMNS.map((column) => (
@@ -251,7 +265,7 @@ export default function Table() {
                             : 'descending'
                           : undefined
                       }
-                      className={`px-4 py-3.5 font-medium ${column.className ?? ''}`}>
+                      className={`px-4 py-3 font-medium ${column.className ?? ''}`}>
                       {column.sortable ? (
                         <button
                           type="button"
@@ -259,7 +273,9 @@ export default function Table() {
                           // Buttons do not inherit text-transform, so sortable
                           // headers rendered in mixed case next to the uppercase
                           // "OBSERVAÇÕES".
-                          className="group inline-flex items-center gap-1 tracking-wide uppercase transition-colors hover:text-emerald-300">
+                          className={`group -mx-1 inline-flex items-center gap-1 rounded px-1 tracking-wide uppercase focus-ring transition-colors hover:text-slate-900 ${
+                            sort.key === column.key ? 'text-slate-900' : ''
+                          }`}>
                           {column.label}
                           {renderSortIcon(column)}
                         </button>
@@ -292,10 +308,10 @@ export default function Table() {
                       key={row.cellRange}
                       variants={rowItem}
                       custom={index}
-                      className={`transition-colors ${
+                      className={`group/row transition-colors ${
                         isSelected ? 'bg-emerald-50/60' : 'hover:bg-slate-50/80'
                       }`}>
-                      <td className="relative px-4 py-3.5">
+                      <td className="relative px-4 py-3">
                         <AnimatePresence>
                           {isSelected && (
                             <m.span
@@ -313,11 +329,11 @@ export default function Table() {
                           checked={isSelected}
                           onChange={() => toggleRowSelection(row.cellRange)}
                           aria-label={`Selecionar ${row.name}`}
-                          className="size-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          className="size-4 cursor-pointer accent-emerald-600 focus-ring"
                         />
                       </td>
 
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         <StatusToggle
                           hasDone={row.hasDone}
                           label={row.hasDone ? 'Entregue' : 'Pendente'}
@@ -327,10 +343,10 @@ export default function Table() {
                         />
                       </td>
 
-                      <td className="px-4 py-3.5 font-medium text-slate-900">{row.name || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-slate-900">{row.name || '—'}</td>
 
                       {/* ── CPF / CNPJ ──────────────────────────────────── */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-xs whitespace-nowrap text-slate-700">
                             {row.cpf ? formatDocument(row.cpf) : '—'}
@@ -376,7 +392,7 @@ export default function Table() {
                         </div>
                       </td>
 
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         {row.cib ? (
                           <div className="flex items-center gap-1.5">
                             <span className="whitespace-nowrap text-slate-700">{row.cib}</span>
@@ -397,9 +413,9 @@ export default function Table() {
                         )}
                       </td>
 
-                      <td className="px-4 py-3.5 text-slate-700">{row.imovelRural || '—'}</td>
+                      <td className="px-4 py-3 text-slate-700">{row.imovelRural || '—'}</td>
 
-                      <td className="max-w-xs px-4 py-3.5">
+                      <td className="max-w-xs px-4 py-3">
                         <ObservationCell
                           observations={row.observations}
                           name={row.name}
@@ -419,9 +435,16 @@ export default function Table() {
             key={`cards-${page}-${sort.key}-${sort.direction}`}
             variants={rowContainer}
             initial="hidden"
-            animate="visible">
+            animate="visible"
+            // Tablets (768–1023px): two columns. One full-width card stretched
+            // the observation field into an 1100px-wide bar.
+            className="md:grid md:grid-cols-2">
             {paginatedRows.map((row, index) => (
-              <m.div key={row.cellRange} variants={rowItem} custom={index}>
+              <m.div
+                key={row.cellRange}
+                variants={rowItem}
+                custom={index}
+                className="md:odd:border-r md:odd:border-slate-100">
                 <SheetRowCard
                   row={row}
                   isSelected={selectedRanges.has(row.cellRange)}
@@ -445,6 +468,7 @@ export default function Table() {
           totalPages={totalPages}
           totalItems={response.length}
           changePage={setPage}
+          changePageSize={setPageSize}
         />
       )}
 

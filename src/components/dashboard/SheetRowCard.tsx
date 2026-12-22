@@ -37,31 +37,39 @@ export default function SheetRowCard({
   const documentKey = `${row.cellRange}-document`;
 
   return (
+    // The 3px left stripe carries the status colour used by the summary
+    // (emerald = entregue, amber = pendente), so a scrolled list can be
+    // scanned for what is left without reading a single label.
     <article
-      className={`flex flex-col gap-3 border-b border-slate-100 p-4 transition-colors ${
+      className={`relative flex flex-col gap-3 border-b border-slate-100 py-4 pr-4 pl-5 transition-colors ${
         isSelected ? 'bg-emerald-50/60' : 'bg-white'
       }`}>
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 left-0 w-[3px] transition-colors ${
+          row.hasDone ? 'bg-emerald-500' : 'bg-amber-400'
+        }`}
+      />
+
       <div className="flex items-start gap-3">
-        {/* The label pads the 20px box to a ~40px touch target (it was 16px). */}
+        {/* The label pads the 20px box to a ~40px touch target. */}
         <label className="-m-2.5 flex shrink-0 cursor-pointer p-2.5">
           <input
             type="checkbox"
             checked={isSelected}
             onChange={onToggleSelect}
             aria-label={`Selecionar ${row.name}`}
-            className="size-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            className="size-5 cursor-pointer accent-emerald-600 focus-ring"
           />
         </label>
 
         <div className="min-w-0 flex-1">
-          {/* Full width, up to two lines. The status toggle used to share this
-              row, which cut most names to ~12 characters on 320–390px phones. */}
-          <h3 className="line-clamp-2 text-sm leading-snug font-semibold text-slate-900">
+          {/* Full width, up to two lines: nothing shares the name's row. */}
+          <h3 className="line-clamp-2 text-[15px] leading-snug font-semibold text-slate-900">
             {row.name || '—'}
           </h3>
 
-          {/* flex-wrap: a masked CNPJ plus two badges overflows 360px viewports.
-              The toggle sits at the end (ml-auto) and wraps last if needed. */}
+          {/* flex-wrap: a masked CNPJ plus two badges overflows 360px viewports. */}
           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <span className="font-mono text-xs text-slate-600">
               {row.cpf ? formatDocument(row.cpf) : '—'}
@@ -98,45 +106,44 @@ export default function SheetRowCard({
                 )}
               </button>
             )}
-
-            <span className="ml-auto">
-              <StatusToggle
-                hasDone={row.hasDone}
-                label={row.hasDone ? 'Entregue' : 'Pendente'}
-                name={row.name}
-                disabled={isMutating}
-                onToggle={onToggleStatus}
-              />
-            </span>
           </div>
+
+          {/* Secondary facts on one quiet line, labelled for screen readers. */}
+          <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <div className="flex min-w-0 gap-1">
+              <dt className="text-slate-400">CIB</dt>
+              <dd className="truncate text-slate-700">{row.cib || '—'}</dd>
+            </div>
+            <div className="flex min-w-0 gap-1">
+              <dt className="text-slate-400">Imóvel</dt>
+              <dd className="truncate text-slate-700">{row.imovelRural || '—'}</dd>
+            </div>
+          </dl>
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 pl-8 text-xs">
-        <div className="min-w-0">
-          <dt className="font-medium tracking-wide text-slate-400 uppercase">CIB</dt>
-          <dd className="truncate text-slate-700">{row.cib || '—'}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="font-medium tracking-wide text-slate-400 uppercase">Imóvel</dt>
-          <dd className="truncate text-slate-700">{row.imovelRural || '—'}</dd>
+      {/* Footer: the two things you do from a phone, side by side at the
+          bottom of the card where the thumb already is. The observation
+          trigger is always rendered, so a note can be added from a phone. */}
+      <div className="flex items-center gap-3 pl-8">
+        <div className="min-w-0 flex-1">
+          <ObservationCell
+            observations={row.observations}
+            name={row.name}
+            disabled={isMutating}
+            onEdit={onEditObservations}
+            variant="card"
+          />
         </div>
 
-        {/* Always rendered — previously hidden when empty, which meant a note
-            could never be added from a phone. */}
-        <div className="col-span-2 min-w-0">
-          <dt className="mb-1 font-medium tracking-wide text-slate-400 uppercase">Observações</dt>
-          <dd>
-            <ObservationCell
-              observations={row.observations}
-              name={row.name}
-              disabled={isMutating}
-              onEdit={onEditObservations}
-              variant="card"
-            />
-          </dd>
-        </div>
-      </dl>
+        <StatusToggle
+          hasDone={row.hasDone}
+          label={row.hasDone ? 'Entregue' : 'Pendente'}
+          name={row.name}
+          disabled={isMutating}
+          onToggle={onToggleStatus}
+        />
+      </div>
     </article>
   );
 }

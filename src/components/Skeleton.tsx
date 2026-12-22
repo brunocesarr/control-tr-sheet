@@ -8,7 +8,7 @@ export default function Skeleton({ className = '' }: ISkeletonProps) {
     <div
       role="status"
       aria-label="Carregando"
-      className={`w-full animate-pulse rounded-md bg-gray-300 ${className}`}
+      className={`w-full animate-pulse rounded-md bg-slate-200 ${className}`}
     />
   );
 }

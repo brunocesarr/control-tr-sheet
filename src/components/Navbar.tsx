@@ -1,67 +1,42 @@
-'use client';
-
-import * as m from 'motion/react-m';
-
 import SidebarTrigger from '@/components/sidebar/SidebarTrigger';
-import { fadeInUp } from '@/configs/motion';
 
 interface INavbarProps {
+  /** Page title. */
   children: React.ReactNode;
-  /** Small eyebrow above the title — breadcrumb or section name. */
+  /** Small label above the title — section name. */
   eyebrow?: string;
   actions?: React.ReactNode;
 }
 
 /**
- * Contrast-safe top bar.
+ * Page header.
  *
- * `bg-slate-900` is opaque and from the core palette — no custom token, no
- * color-mix. The frosted look is a progressive enhancement behind
- * @supports, so if backdrop-filter is unavailable the solid base remains and
- * `text-white` never lands on a light background.
+ * Light, not slate-900: the sidebar is already the dark brand surface, and a
+ * dark header plus a dark table header made three heavy blocks compete for
+ * attention. The workspace now reads as one light surface framed by the rail.
+ *
+ * Fixed heights (56px on phones, 64px from `sm`) so sticky elements below it
+ * (the dashboard toolbar) can offset by a known amount: see HEADER_OFFSET.
+ *
+ * Server component: only SidebarTrigger and the actions are interactive.
  */
 export default function Navbar({ children, eyebrow, actions }: INavbarProps) {
   return (
-    <nav className="sticky top-0 isolate z-30 border-b border-white/10 bg-slate-900 supports-[backdrop-filter]:bg-slate-900/90 supports-[backdrop-filter]:backdrop-blur-md">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-transparent via-transparent to-emerald-900/40"
-      />
-
-      {/*
-        pl-16 is gone. It reserved room for a `fixed` button that no longer
-        exists, which is why mobile showed an empty gap where the hamburger
-        should be. The trigger is now a real flex child, so spacing is
-        automatic and nothing overlaps the title.
-      */}
-      <div className="relative flex items-center gap-3 px-4 py-3.5 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+      <div className="flex h-14 items-center gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
         <SidebarTrigger />
 
-        <m.div variants={fadeInUp} initial="hidden" animate="visible" className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
           {eyebrow && (
-            <span className="block text-[10px] font-semibold tracking-[0.14em] text-slate-400 uppercase">
+            <span className="block text-[11px] leading-none font-semibold tracking-[0.12em] text-emerald-700 uppercase">
               {eyebrow}
             </span>
           )}
-          <h1 className="truncate text-lg font-semibold text-white sm:text-xl">{children}</h1>
-        </m.div>
+          <h1 className="truncate text-base font-semibold text-slate-900 sm:text-lg">{children}</h1>
+        </div>
 
-        {actions && (
-          <m.div
-            variants={fadeInUp}
-            initial="hidden"
-            animate="visible"
-            transition={{ delay: 0.05 }}
-            className="flex shrink-0 items-center gap-2">
-            {actions}
-          </m.div>
-        )}
+        {actions && <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">{actions}</div>}
       </div>
-
-      <span
-        aria-hidden
-        className="block h-px bg-gradient-to-r from-transparent via-emerald-500/40 to-transparent"
-      />
-    </nav>
+    </header>
   );
 }

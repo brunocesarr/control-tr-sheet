@@ -27,7 +27,7 @@ export default function SidebarTrigger() {
       aria-expanded={mobileOpen}
       aria-controls="sidebar-mobile-drawer"
       whileTap={{ scale: 0.92 }}
-      className="-ml-1 grid size-10 shrink-0 place-items-center rounded-xl text-slate-300 transition-colors hover:bg-white/10 hover:text-white lg:hidden">
+      className="-ml-2 grid size-10 shrink-0 place-items-center rounded-xl text-slate-600 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-900 lg:hidden">
       <MdMenu aria-hidden className="text-2xl" />
     </m.button>
   );

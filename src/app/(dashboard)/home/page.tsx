@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 
-import SelectionBar from '@/components/dashboard/SelectionBar';
 import StatsOverview from '@/components/dashboard/StatsOverview';
-import SyncIndicator from '@/components/dashboard/SyncIndicator';
+import DashboardActions from '@/components/dashboard/DashboardActions';
+import SelectionBar from '@/components/dashboard/SelectionBar';
 import FilterSection from '@/components/FilterSection';
 import Navbar from '@/components/Navbar';
 import Table from '@/components/Table';
@@ -22,10 +22,13 @@ export default function HomePage() {
   return (
     <QueryProvider>
       <SheetProvider>
-        <main className="flex h-full flex-col bg-slate-50">
-          <Navbar actions={<SyncIndicator />}>Controle de ITR&apos;s</Navbar>
+        <main className="flex min-h-full flex-col bg-slate-50">
+          <Navbar eyebrow="Temporada atual" actions={<DashboardActions />}>
+            Controle de ITR&apos;s
+          </Navbar>
 
-          <div className="flex flex-col gap-4 p-4 sm:p-6">
+          {/* Bottom padding on phones clears the floating selection bar. */}
+          <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-4 pt-4 pb-24 sm:px-6 sm:pt-6 lg:pb-6">
             <StatsOverview />
             <FilterSection />
             <SelectionBar />
