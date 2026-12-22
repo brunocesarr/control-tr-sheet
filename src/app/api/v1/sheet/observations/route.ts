@@ -1,4 +1,5 @@
 import { requireAdmin } from '@/helpers/auth.server';
+import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { MAX_OBSERVATION_LENGTH, normaliseObservation } from '@/helpers/sheet-observations';
 import { updateObservations } from '@/repositories/google.repository';
 
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * PATCH /api/v1/sheet/observations
- * Body: { cellRange: string; observations: string }
+ * Body: { cellRange: string; rowKey: string; observations: string }
  *
  * `cellRange` is the row's STATUS reference. The repository derives the
  * OBSERVAÇÕES target from the header row — the column is never client-supplied.
@@ -18,14 +19,14 @@ export async function PATCH(request: Request) {
 
   try {
     const body = (await request.json().catch(() => null)) as {
-      cellRange?: string;
+      cellRange?: unknown;
+      rowKey?: unknown;
       observations?: unknown;
     } | null;
 
-    // Same whitelist as PATCH /api/v1/sheet: this string reaches a spreadsheet
-    // range, so arbitrary input is never acceptable.
-    if (!body?.cellRange || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(body.cellRange)) {
-      return Response.json({ message: 'cellRange inválido.' }, { status: 400 });
+    // Same whitelist and identity check as PATCH /api/v1/sheet.
+    if (!isRowTarget(body)) {
+      return Response.json({ message: 'cellRange ou rowKey inválido.' }, { status: 400 });
     }
 
     // Absent is not the same as empty: clearing a note sends ''.
@@ -44,7 +45,10 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const result = await updateObservations(body.cellRange, normaliseObservation(raw));
+    const result = await updateObservations(
+      { cellRange: body.cellRange, rowKey: body.rowKey },
+      normaliseObservation(raw)
+    );
 
     return Response.json({
       statusCellRange: body.cellRange,
@@ -62,13 +66,15 @@ export async function PATCH(request: Request) {
     const isMissingColumn =
       error instanceof Error && error.message.includes('não encontrada na planilha');
 
-    return Response.json(
-      {
-        message: isMissingColumn
-          ? 'A coluna "OBSERVAÇÕES" não foi encontrada na planilha.'
-          : 'Não foi possível salvar a observação.',
-      },
-      { status: isMissingColumn ? 422 : 500 }
+    return writeErrorResponse(
+      error,
+      'Não foi possível salvar a observação.',
+      isMissingColumn
+        ? Response.json(
+            { message: 'A coluna "OBSERVAÇÕES" não foi encontrada na planilha.' },
+            { status: 422 }
+          )
+        : undefined
     );
   }
 }

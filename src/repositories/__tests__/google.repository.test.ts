@@ -1,0 +1,166 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * google.repository against an in-memory sheet.
+ *
+ * What matters here is the write guard: a write must land only if the row at
+ * that position is still the record the client saw. The fake mirrors the
+ * parts of google-spreadsheet the repository relies on, including that
+ * getCellByA1() throws for a cell that was never loaded (so a guard that
+ * forgot to load the identity cells would fail here, as it would in prod).
+ */
+
+const HEADERS = ['Coluna 1', 'STATUS', 'CPF', 'NOME', 'CIB', 'IMOVEL RURAL', 'OBSERVAÇÕES'];
+
+const sheet = vi.hoisted(() => ({
+  grid: [] as (string | null)[][],
+  loaded: new Set<string>(),
+  saves: 0,
+}));
+
+function reset(rows: (string | null)[][]) {
+  sheet.grid = [HEADERS, ...rows].map((row) => [...row]);
+  sheet.loaded.clear();
+  sheet.saves = 0;
+}
+
+/** Simulates someone inserting a row in Google Sheets above `beforeRow` (1-based). */
+function insertRowAbove(beforeRow: number, row: (string | null)[]) {
+  sheet.grid.splice(beforeRow - 1, 0, [...row]);
+}
+
+vi.mock('@/configs/env.server', () => ({
+  serverEnv: {
+    googleSheetId: 'sheet-id',
+    googleSheetTabName: 'Lista',
+    sheetStatusLabels: { done: 'ENTREGUE', pending: 'NÃO ENTREGUE' },
+    sheetStatusWriteMode: 'text',
+  },
+}));
+
+vi.mock('@/repositories/base/apiGoogleSheet', () => ({
+  getSpreadSheetAccountAuth: () => ({}),
+}));
+
+vi.mock('google-spreadsheet', () => {
+  const parseA1 = (a1: string) => {
+    const match = /^([A-Z]+)(\d+)$/.exec(a1);
+    if (!match) throw new Error(`bad A1 ${a1}`);
+    const [, letters = '', digits = ''] = match;
+    const column = [...letters].reduce((acc, ch) => acc * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    return { row: Number(digits) - 1, column };
+  };
+
+  const worksheet = {
+    get headerValues() {
+      return sheet.grid[0] as string[];
+    },
+    async loadHeaderRow() {},
+    async getRows() {
+      return sheet.grid.slice(1).map((values, index) => ({
+        rowNumber: index + 2,
+        get: (header: string) => values[HEADERS.indexOf(header)] ?? undefined,
+      }));
+    },
+    async loadCells(ranges: string | string[]) {
+      for (const range of [ranges].flat()) sheet.loaded.add(range);
+    },
+    getCellByA1(a1: string) {
+      if (!sheet.loaded.has(a1)) throw new Error(`Cell ${a1} not loaded`);
+      const { row, column } = parseA1(a1);
+      return {
+        get value() {
+          return sheet.grid[row]?.[column] ?? null;
+        },
+        set value(next: string | null) {
+          const target = sheet.grid[row];
+          if (target) target[column] = next;
+        },
+        get formattedValue() {
+          return sheet.grid[row]?.[column] ?? null;
+        },
+      };
+    },
+    async saveUpdatedCells() {
+      sheet.saves += 1;
+    },
+  };
+
+  class GoogleSpreadsheet {
+    sheetsByTitle = { Lista: worksheet };
+    async loadInfo() {}
+  }
+
+  return { GoogleSpreadsheet };
+});
+
+const repository = await import('@/repositories/google.repository');
+const { RowMismatchError } = await import('@/helpers/row-identity');
+
+const ANA = ['', 'NÃO ENTREGUE', '111.444.777-35', 'ANA', '1.000.000-1', 'FAZENDA A', null];
+const BRUNO = ['', 'NÃO ENTREGUE', '529.982.247-25', 'BRUNO', '2.000.000-2', 'FAZENDA B', null];
+const CARLA = ['', 'ENTREGUE', '390.533.447-05', 'CARLA', '3.000.000-3', 'FAZENDA C', 'ok'];
+
+async function readTargets() {
+  const rows = await repository.getSheet();
+  return Object.fromEntries(
+    rows.map((row) => [row.name, { cellRange: row.cellRange, rowKey: row.rowKey }])
+  );
+}
+
+describe('google.repository write guard', () => {
+  beforeEach(() => reset([ANA, BRUNO, CARLA]));
+
+  it('issues a row key with every row', async () => {
+    const rows = await repository.getSheet();
+    expect(rows.map((row) => row.cellRange)).toEqual(['B2', 'B3', 'B4']);
+    expect(new Set(rows.map((row) => row.rowKey)).size).toBe(3);
+  });
+
+  it('writes when the row is unchanged', async () => {
+    const { ANA: ana } = await readTargets();
+    await repository.updateStatus(ana!, true);
+    expect(sheet.grid[1]?.[1]).toBe('ENTREGUE');
+    expect(sheet.saves).toBe(1);
+  });
+
+  it('refuses a status write after a row was inserted above it', async () => {
+    const { BRUNO: bruno } = await readTargets(); // B3
+    insertRowAbove(3, ['', 'NÃO ENTREGUE', '000.000.001-91', 'NOVO', '9', 'X', null]);
+
+    await expect(repository.updateStatus(bruno!, true)).rejects.toBeInstanceOf(RowMismatchError);
+    // B3 now holds NOVO, and it was not touched; nothing was saved.
+    expect(sheet.grid[2]?.[3]).toBe('NOVO');
+    expect(sheet.grid[2]?.[1]).toBe('NÃO ENTREGUE');
+    expect(sheet.saves).toBe(0);
+  });
+
+  it('refuses an observation write to a row that moved', async () => {
+    const { CARLA: carla } = await readTargets(); // B4
+    sheet.grid.splice(1, 1); // ANA deleted: CARLA moves up to row 3
+    await expect(repository.updateObservations(carla!, 'nota')).rejects.toBeInstanceOf(
+      RowMismatchError
+    );
+    expect(sheet.saves).toBe(0);
+  });
+
+  it('is all-or-nothing for bulk writes', async () => {
+    const { ANA: ana, BRUNO: bruno } = await readTargets();
+    insertRowAbove(3, ['', 'NÃO ENTREGUE', '000.000.001-91', 'NOVO', '9', 'X', null]);
+
+    await expect(repository.updateAllStatus([ana!, bruno!], true)).rejects.toBeInstanceOf(
+      RowMismatchError
+    );
+    // ANA was still in place, but nothing was written for her either.
+    expect(sheet.grid[1]?.[1]).toBe('NÃO ENTREGUE');
+    expect(sheet.saves).toBe(0);
+  });
+
+  it('accepts a name correction on the same row (key is CPF + CIB)', async () => {
+    const { ANA: ana } = await readTargets();
+    const row = sheet.grid[1];
+    if (row) row[3] = 'ANA MARIA';
+    await repository.updateStatus(ana!, true);
+    expect(sheet.saves).toBe(1);
+  });
+});

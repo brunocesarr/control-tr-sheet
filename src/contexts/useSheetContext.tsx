@@ -369,8 +369,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   });
 
   const { mutateAsync: bulkUpdate, isPending: isBulkPending } = useMutation({
-    mutationFn: ({ hasDone, ranges }: { hasDone: boolean; ranges: string[] | null }) =>
-      ranges ? setSelectedRowsStatus(ranges, hasDone) : setAllRowsStatus(hasDone),
+    mutationFn: ({ hasDone, rows }: { hasDone: boolean; rows: SheetRowData[] | null }) =>
+      rows ? setSelectedRowsStatus(rows, hasDone) : setAllRowsStatus(hasDone),
     onSuccess: ({ updated, skipped }) => {
       toast.success(
         updated === 0
@@ -380,8 +380,12 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       setSelectedRanges(new Set());
       void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
     },
-    onError: (mutationError) =>
-      toast.error((mutationError as Error).message || 'Não foi possível atualizar os status.'),
+    onError: (mutationError) => {
+      toast.error((mutationError as Error).message || 'Não foi possível atualizar os status.');
+      // A 409 means the sheet's rows moved: reload so the selection is redone
+      // against what is really there. Harmless for any other failure.
+      void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+    },
   });
 
   /**
@@ -397,7 +401,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
    */
   const { mutateAsync: saveObservations, isPending: isObservationPending } = useMutation({
     mutationFn: ({ row, observations }: { row: SheetRowData; observations: string }) =>
-      setRowObservations(row.cellRange, observations),
+      setRowObservations(row, observations),
     onMutate: async ({ row, observations }) => {
       markPending(row.cellRange, true);
       await queryClient.cancelQueries({ queryKey: SHEET_QUERY_KEY });
@@ -427,15 +431,17 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
   );
 
   const updateAllToNoDeliveryStatus = useCallback(async () => {
-    await bulkUpdate({ hasDone: false, ranges: null });
+    await bulkUpdate({ hasDone: false, rows: null });
   }, [bulkUpdate]);
 
   const updateSelectedStatus = useCallback(
     async (hasDone: boolean) => {
       if (selectedRanges.size === 0) return;
-      await bulkUpdate({ hasDone, ranges: [...selectedRanges] });
+      // Rows, not just ranges: each carries the rowKey the user saw, so the
+      // server can refuse the write if the sheet moved since.
+      await bulkUpdate({ hasDone, rows: data.filter((row) => selectedRanges.has(row.cellRange)) });
     },
-    [bulkUpdate, selectedRanges]
+    [bulkUpdate, selectedRanges, data]
   );
 
   const updateObservations = useCallback(

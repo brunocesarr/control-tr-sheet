@@ -1,4 +1,10 @@
 import type { RawSheetRow } from '@/interfaces/tr-sheet';
+
+/** Where a write lands, plus the identity the client last saw there. */
+export interface RowRef {
+  cellRange: string;
+  rowKey: string;
+}
 import { apiManagerSheet } from '@/repositories/base/apiControlSheet';
 
 export interface BulkStatusResult {
@@ -18,8 +24,11 @@ export async function readManagerSheet(): Promise<RawSheetRow[]> {
   return Array.isArray(data) ? data : [];
 }
 
-export async function updateTRStatus(cellRange: string, hasDone: boolean): Promise<void> {
-  await apiManagerSheet.patch('/api/v1/sheet', { cellRange, hasDone });
+export async function updateTRStatus(
+  { cellRange, rowKey }: RowRef,
+  hasDone: boolean
+): Promise<void> {
+  await apiManagerSheet.patch('/api/v1/sheet', { cellRange, rowKey, hasDone });
 }
 
 export async function updateAllTRStatus(hasDone: boolean): Promise<BulkStatusResult> {
@@ -29,14 +38,14 @@ export async function updateAllTRStatus(hasDone: boolean): Promise<BulkStatusRes
   return data;
 }
 
-/** Same endpoint, scoped by explicit cell ranges. */
+/** Same endpoint, scoped to explicit rows. */
 export async function updateSelectedTRStatus(
-  cellRanges: string[],
+  rows: RowRef[],
   hasDone: boolean
 ): Promise<BulkStatusResult> {
   const { data } = await apiManagerSheet.post<BulkStatusResult>('/api/v1/sheet/update-all-status', {
     hasDone,
-    cellRanges,
+    targets: rows.map(({ cellRange, rowKey }) => ({ cellRange, rowKey })),
   });
   return data;
 }
@@ -50,12 +59,12 @@ export interface ObservationUpdateResult {
 
 /** `cellRange` is the row's STATUS reference, as carried by SheetRowData. */
 export async function updateTRObservations(
-  cellRange: string,
+  { cellRange, rowKey }: RowRef,
   observations: string
 ): Promise<ObservationUpdateResult> {
   const { data } = await apiManagerSheet.patch<ObservationUpdateResult>(
     '/api/v1/sheet/observations',
-    { cellRange, observations }
+    { cellRange, rowKey, observations }
   );
   return data;
 }

@@ -7,6 +7,12 @@ export type SheetRowData = {
    * exact cell. Also serves as the stable identity key for row selection.
    */
   cellRange: string;
+  /**
+   * Identity of the record at `cellRange` when it was read (see
+   * helpers/row-identity.ts). Sent back with every write so the server can
+   * refuse it if the sheet's rows moved in the meantime.
+   */
+  rowKey: string;
   /** Parsed from the STATUS column, which may hold a checkbox or free text. */
   hasDone: boolean;
   /** Human-readable label for the UI ('ENTREGUE' / 'NÃO ENTREGUE'). */

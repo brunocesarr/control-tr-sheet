@@ -6,6 +6,7 @@ import type { SheetRowData } from '@/interfaces/tr-sheet';
 function makeRow(overrides: Partial<SheetRowData> = {}): SheetRowData {
   return {
     cellRange: 'B2',
+    rowKey: '00000000',
     hasDone: true,
     status: 'ENTREGUE',
     cpf: '52998224725',
@@ -77,6 +78,7 @@ describe('CSV_HEADERS', () => {
     const csv = rowsToCsv([
       {
         cellRange: 'B2',
+        rowKey: '00000000',
         hasDone: true,
         status: 'ENTREGUE',
         cpf: '12ABC34501DE35',

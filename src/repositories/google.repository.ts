@@ -6,6 +6,7 @@ import {
   type GoogleSpreadsheetWorksheet,
 } from 'google-spreadsheet';
 
+import { RowMismatchError, rowIdentityKey } from '@/helpers/row-identity';
 import { normaliseObservation, rowNumberFromA1 } from '@/helpers/sheet-observations';
 
 import { serverEnv } from '@/configs/env.server';
@@ -125,6 +126,69 @@ function toCellRange(statusHeader: HeaderMatch, row: GoogleSpreadsheetRow): stri
   return `${statusHeader.letter}${row.rowNumber}`;
 }
 
+/** A write target: the STATUS cell plus the identity the client last saw there. */
+export interface RowTarget {
+  cellRange: string;
+  rowKey: string;
+}
+
+/** The identity cells (CPF, CIB, NOME) of one sheet row, as A1 ranges. */
+function identityRanges(headers: HeaderResolver, rowNumber: number) {
+  const cell = (aliases: readonly string[]) => {
+    const match = headers.find(aliases);
+    return match ? `${match.letter}${rowNumber}` : null;
+  };
+  return {
+    cpf: cell(COLUMN_ALIASES.cpf),
+    cib: cell(COLUMN_ALIASES.cib),
+    name: cell(COLUMN_ALIASES.name),
+  };
+}
+
+function rowNumberOf(cellRange: string): number {
+  const rowNumber = rowNumberFromA1(cellRange);
+  if (rowNumber === null) throw new Error(`Referência A1 inválida: "${cellRange}".`);
+  return rowNumber;
+}
+
+/** Every identity range for these targets, to load alongside the cells being written. */
+function identityRangesFor(headers: HeaderResolver, targets: readonly RowTarget[]): string[] {
+  return targets.flatMap(({ cellRange }) =>
+    Object.values(identityRanges(headers, rowNumberOf(cellRange))).filter(
+      (range): range is string => range !== null
+    )
+  );
+}
+
+/**
+ * Refuses the write when the row at `cellRange` is no longer the record the
+ * client saw (rows inserted, deleted or sorted in Google Sheets since its last
+ * read). The identity cells must already be loaded (see identityRangesFor), so
+ * this costs no extra API call.
+ *
+ * formattedValue matches what row.get() returned when the key was issued
+ * (a CPF typed as a number would otherwise lose its leading zeros here).
+ */
+function assertRowIdentity(
+  worksheet: GoogleSpreadsheetWorksheet,
+  headers: HeaderResolver,
+  { cellRange, rowKey }: RowTarget
+): void {
+  const ranges = identityRanges(headers, rowNumberOf(cellRange));
+  const read = (range: string | null) => {
+    if (!range) return '';
+    const cell = worksheet.getCellByA1(range);
+    return String(cell.formattedValue ?? cell.value ?? '').trim();
+  };
+
+  const current = rowIdentityKey({
+    cpf: read(ranges.cpf),
+    cib: read(ranges.cib),
+    name: read(ranges.name),
+  });
+  if (current !== rowKey) throw new RowMismatchError(cellRange);
+}
+
 function resolveWriteFormat(currentValue: unknown): StatusWriteFormat {
   const configured = serverEnv.sheetStatusWriteMode;
   if (configured !== 'auto') return configured;
@@ -147,13 +211,18 @@ async function readSheet(): Promise<RawSheetRow[]> {
       .map((row) => {
         const hasDone = parseStatus(row.get(statusHeader.header));
 
+        const cpf = headers.read(row, COLUMN_ALIASES.cpf);
+        const name = headers.read(row, COLUMN_ALIASES.name);
+        const cib = headers.read(row, COLUMN_ALIASES.cib);
+
         return {
           cellRange: toCellRange(statusHeader, row),
+          rowKey: rowIdentityKey({ cpf, cib, name }),
           hasDone,
           status: toDisplayStatus(hasDone, labels),
-          cpf: headers.read(row, COLUMN_ALIASES.cpf),
-          name: headers.read(row, COLUMN_ALIASES.name),
-          cib: headers.read(row, COLUMN_ALIASES.cib) || undefined,
+          cpf,
+          name,
+          cib: cib || undefined,
           imovelRural: headers.read(row, COLUMN_ALIASES.imovelRural) || undefined,
           observations: headers.read(row, COLUMN_ALIASES.observations) || undefined,
         } satisfies RawSheetRow;
@@ -163,16 +232,20 @@ async function readSheet(): Promise<RawSheetRow[]> {
   );
 }
 
-export function updateStatus(cellRange: string, hasDone: boolean): Promise<void> {
-  return serialiseWrite(() => withWorksheetRecovery(() => writeStatus(cellRange, hasDone)));
+export function updateStatus(target: RowTarget, hasDone: boolean): Promise<void> {
+  return serialiseWrite(() => withWorksheetRecovery(() => writeStatus(target, hasDone)));
 }
 
-async function writeStatus(cellRange: string, hasDone: boolean): Promise<void> {
-  const { worksheet, statusHeader } = await loadSheetWithHeaders();
+async function writeStatus(target: RowTarget, hasDone: boolean): Promise<void> {
+  const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
+  const { cellRange } = target;
 
   assertRangeTargetsStatusColumn(cellRange, statusHeader);
 
-  await withRetry(() => worksheet.loadCells(cellRange));
+  // One loadCells call for the status cell and the row's identity cells.
+  await withRetry(() => worksheet.loadCells([cellRange, ...identityRangesFor(headers, [target])]));
+  assertRowIdentity(worksheet, headers, target);
+
   const cell = worksheet.getCellByA1(cellRange);
 
   const format = resolveWriteFormat(cell.value);
@@ -185,16 +258,24 @@ async function writeStatus(cellRange: string, hasDone: boolean): Promise<void> {
  * Bulk write in a single saveUpdatedCells() call — one API round trip instead
  * of N, which matters against the 60 requests/minute quota.
  */
-export function updateAllStatus(cellRanges: string[], hasDone: boolean): Promise<number> {
-  if (cellRanges.length === 0) return Promise.resolve(0);
-  return serialiseWrite(() => withWorksheetRecovery(() => writeAllStatus(cellRanges, hasDone)));
+export function updateAllStatus(targets: RowTarget[], hasDone: boolean): Promise<number> {
+  if (targets.length === 0) return Promise.resolve(0);
+  return serialiseWrite(() => withWorksheetRecovery(() => writeAllStatus(targets, hasDone)));
 }
 
-async function writeAllStatus(cellRanges: string[], hasDone: boolean): Promise<number> {
-  const { worksheet, statusHeader } = await loadSheetWithHeaders();
+/**
+ * All-or-nothing: if any target row changed identity, nothing is written, so
+ * a bulk "Marcar entregue" never half-applies to a shifted sheet.
+ */
+async function writeAllStatus(targets: RowTarget[], hasDone: boolean): Promise<number> {
+  const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
+  const cellRanges = targets.map((target) => target.cellRange);
   cellRanges.forEach((range) => assertRangeTargetsStatusColumn(range, statusHeader));
 
-  await withRetry(() => worksheet.loadCells(cellRanges));
+  await withRetry(() =>
+    worksheet.loadCells([...cellRanges, ...identityRangesFor(headers, targets)])
+  );
+  targets.forEach((target) => assertRowIdentity(worksheet, headers, target));
 
   const labels = serverEnv.sheetStatusLabels;
   cellRanges.forEach((range) => {
@@ -242,19 +323,18 @@ function assertRangeTargetsStatusColumn(cellRange: string, statusHeader: HeaderM
  * what landed in the sheet after normalisation.
  */
 export function updateObservations(
-  statusCellRange: string,
+  target: RowTarget,
   observations: string
 ): Promise<{ cellRange: string; observations: string }> {
-  return serialiseWrite(() =>
-    withWorksheetRecovery(() => writeObservations(statusCellRange, observations))
-  );
+  return serialiseWrite(() => withWorksheetRecovery(() => writeObservations(target, observations)));
 }
 
 async function writeObservations(
-  statusCellRange: string,
+  target: RowTarget,
   observations: string
 ): Promise<{ cellRange: string; observations: string }> {
   const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
+  const statusCellRange = target.cellRange;
 
   // Validate the incoming reference against the STATUS column first: it proves
   // the caller is pointing at a real row rather than a fabricated address.
@@ -278,7 +358,11 @@ async function writeObservations(
   const targetRange = `${observationsHeader.letter}${rowNumber}`;
   const value = normaliseObservation(observations);
 
-  await withRetry(() => worksheet.loadCells(targetRange));
+  await withRetry(() =>
+    worksheet.loadCells([targetRange, ...identityRangesFor(headers, [target])])
+  );
+  assertRowIdentity(worksheet, headers, target);
+
   const cell = worksheet.getCellByA1(targetRange);
 
   // null clears the cell; '' would leave an empty-string value behind that

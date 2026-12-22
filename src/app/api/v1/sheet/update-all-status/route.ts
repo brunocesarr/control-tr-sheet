@@ -1,22 +1,24 @@
 import { requireAdmin } from '@/helpers/auth.server';
-import { getSheet, updateAllStatus } from '@/repositories/google.repository';
+import { RowMismatchError } from '@/helpers/row-identity';
+import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
+import { getSheet, updateAllStatus, type RowTarget } from '@/repositories/google.repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** Same whitelist the single-cell PATCH route uses. */
-const A1_PATTERN = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
 /** Ceiling so one request cannot fan out into an unbounded Sheets write. */
 const MAX_SELECTION = 500;
 
 /**
  * POST /api/v1/sheet/update-all-status
- * Body: { hasDone: boolean, cellRanges?: string[] }
+ * Body: { hasDone: boolean, targets?: { cellRange, rowKey }[] }
  *
- * Without `cellRanges` every row is targeted (the original behaviour).
- * With `cellRanges` only that subset is — this is what the dashboard's
- * selection bar uses, so users no longer have to choose between "one row" and
- * "the entire sheet".
+ * Without `targets` every row is targeted (the season reset). With `targets`
+ * only that subset is: the dashboard's selection bar.
+ *
+ * Each target carries the identity the client saw. If a selected row no
+ * longer holds that record (rows moved in Google Sheets), the whole request is
+ * refused with 409 and nothing is written.
  *
  * Either way rows already in the target state are diffed out before writing.
  */
@@ -27,7 +29,7 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => null)) as {
       hasDone?: unknown;
-      cellRanges?: unknown;
+      targets?: unknown;
     } | null;
 
     if (typeof body?.hasDone !== 'boolean') {
@@ -35,40 +37,47 @@ export async function POST(request: Request) {
     }
     const hasDone = body.hasDone;
 
-    let selection: Set<string> | null = null;
-    if (body.cellRanges !== undefined) {
-      if (!Array.isArray(body.cellRanges) || body.cellRanges.length === 0) {
-        return Response.json(
-          { message: 'cellRanges deve ser um array não vazio.' },
-          { status: 400 }
-        );
+    let selection: Map<string, string> | null = null;
+    if (body.targets !== undefined) {
+      if (!Array.isArray(body.targets) || body.targets.length === 0) {
+        return Response.json({ message: 'targets deve ser um array não vazio.' }, { status: 400 });
       }
-      if (body.cellRanges.length > MAX_SELECTION) {
+      if (body.targets.length > MAX_SELECTION) {
         return Response.json(
           { message: `Selecione no máximo ${MAX_SELECTION} registros por vez.` },
           { status: 400 }
         );
       }
-      if (!body.cellRanges.every((r) => typeof r === 'string' && A1_PATTERN.test(r))) {
-        return Response.json(
-          { message: 'cellRanges contém referência inválida.' },
-          { status: 400 }
-        );
+      if (!body.targets.every(isRowTarget)) {
+        return Response.json({ message: 'targets contém referência inválida.' }, { status: 400 });
       }
-      selection = new Set(body.cellRanges as string[]);
+      selection = new Map((body.targets as RowTarget[]).map((t) => [t.cellRange, t.rowKey]));
     }
 
     const rows = await getSheet();
-    const scoped = selection ? rows.filter((row) => selection.has(row.cellRange)) : rows;
-    const staleRanges = scoped.filter((row) => row.hasDone !== hasDone).map((row) => row.cellRange);
 
-    // google.repository.updateAllStatus re-validates every range against the
-    // resolved STATUS column before writing (defence in depth).
-    const updated = await updateAllStatus(staleRanges, hasDone);
+    // A selected position that now holds another record (or no record) means
+    // the sheet moved under the user: refuse everything rather than guess.
+    if (selection) {
+      const byRange = new Map(rows.map((row) => [row.cellRange, row.rowKey]));
+      for (const [cellRange, rowKey] of selection) {
+        if (byRange.get(cellRange) !== rowKey) throw new RowMismatchError(cellRange);
+      }
+    }
+
+    const scoped = selection ? rows.filter((row) => selection.has(row.cellRange)) : rows;
+    const stale: RowTarget[] = scoped
+      .filter((row) => row.hasDone !== hasDone)
+      .map(({ cellRange, rowKey }) => ({ cellRange, rowKey }));
+
+    // updateAllStatus re-checks each row's identity and the STATUS column
+    // right before writing (defence in depth, and it closes the gap between
+    // the read above and the write).
+    const updated = await updateAllStatus(stale, hasDone);
 
     return Response.json({ updated, skipped: scoped.length - updated, hasDone });
   } catch (error) {
     console.error('[api/v1/sheet/update-all-status] POST failed', error);
-    return Response.json({ message: 'Não foi possível atualizar os status.' }, { status: 500 });
+    return writeErrorResponse(error, 'Não foi possível atualizar os status.');
   }
 }

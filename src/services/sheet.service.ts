@@ -3,6 +3,7 @@ import type { RawSheetRow, SheetRowData } from '@/interfaces/tr-sheet';
 import {
   ObservationUpdateResult,
   readManagerSheet,
+  type RowRef,
   updateAllTRStatus,
   updateSelectedTRStatus,
   updateTRObservations,
@@ -34,7 +35,7 @@ export async function getManagerTable(): Promise<SheetRowData[]> {
 }
 
 export async function setRowStatus(row: SheetRowData, hasDone: boolean): Promise<void> {
-  await updateTRStatus(row.cellRange, hasDone);
+  await updateTRStatus(row, hasDone);
 }
 
 export async function setAllRowsStatus(hasDone: boolean) {
@@ -42,14 +43,14 @@ export async function setAllRowsStatus(hasDone: boolean) {
 }
 
 /** Scoped bulk update — used by the selection bar. */
-export async function setSelectedRowsStatus(cellRanges: string[], hasDone: boolean) {
-  return updateSelectedTRStatus(cellRanges, hasDone);
+export async function setSelectedRowsStatus(rows: RowRef[], hasDone: boolean) {
+  return updateSelectedTRStatus(rows, hasDone);
 }
 
 /** Named for symmetry with setRowStatus / setAllRowsStatus. */
 export async function setRowObservations(
-  cellRange: string,
+  row: RowRef,
   observations: string
 ): Promise<ObservationUpdateResult> {
-  return updateTRObservations(cellRange, observations);
+  return updateTRObservations(row, observations);
 }
