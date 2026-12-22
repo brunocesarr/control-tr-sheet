@@ -23,6 +23,9 @@ const nextConfig: NextConfig = {
     // Only local assets are served (public/img/login-img.jpg), so no
     // remotePatterns are needed. `images.domains` is deprecated in 16 anyway.
     formats: ['image/avif', 'image/webp'],
+    // Next 16 only allows quality 75 by default. 50 is used by the dimmed
+    // login background, where the difference is invisible.
+    qualities: [50, 75],
   },
 
   // Internal tool — no need to advertise the framework.
