@@ -18,10 +18,10 @@ import { verifySessionToken } from '@/helpers/jwt';
  */
 
 /** Require a valid session. */
-const AUTHENTICATED_ROUTES = ['/home', '/profile'] as const;
+const AUTHENTICATED_ROUTES = ['/home', '/history', '/profile'] as const;
 
 /** Require a valid session AND the `admin` label. */
-const ADMIN_ONLY_ROUTES = ['/home'] as const;
+const ADMIN_ONLY_ROUTES = ['/home', '/history'] as const;
 
 /** Redirect away if already signed in. */
 const GUEST_ONLY_ROUTES = ['/login', '/register', '/recover'] as const;
@@ -135,6 +135,7 @@ export const config = {
     '/register',
     '/recover/:path*',
     '/home/:path*',
+    '/history/:path*',
     '/profile/:path*',
     '/api/v1/:path*',
   ],

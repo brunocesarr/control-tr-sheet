@@ -71,6 +71,14 @@ export const serverEnv = {
     return process.env.GOOGLE_SHEET_TAB_NAME?.trim() || "Lista de ITR's";
   },
 
+  /**
+   * Tab that records who changed what (see history.repository). Created on
+   * the first write if it does not exist.
+   */
+  get historyTabName(): string {
+    return process.env.GOOGLE_SHEET_HISTORY_TAB_NAME?.trim() || 'Histórico';
+  },
+
   /** Labels written back when the STATUS column stores text, not a checkbox. */
   get sheetStatusLabels(): { done: string; pending: string } {
     return {

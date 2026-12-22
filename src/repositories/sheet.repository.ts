@@ -1,3 +1,4 @@
+import type { HistoryEntry } from '@/interfaces/history';
 import type { RawSheetRow } from '@/interfaces/tr-sheet';
 
 /** Where a write lands, plus the identity the client last saw there. */
@@ -67,4 +68,10 @@ export async function updateTRObservations(
     { cellRange, rowKey, observations }
   );
   return data;
+}
+
+/** Newest first; `rowKey` narrows to one record. */
+export async function readHistory(params: { limit?: number; rowKey?: string } = {}) {
+  const { data } = await apiManagerSheet.get<HistoryEntry[]>('/api/v1/history', { params });
+  return Array.isArray(data) ? data : [];
 }

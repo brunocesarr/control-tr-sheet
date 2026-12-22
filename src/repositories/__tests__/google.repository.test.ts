@@ -16,12 +16,15 @@ const sheet = vi.hoisted(() => ({
   grid: [] as (string | null)[][],
   loaded: new Set<string>(),
   saves: 0,
+  /** Rows appended to the history tab, and how they were sent. */
+  history: null as null | { headers: string[]; rows: string[][]; rawFlags: boolean[] },
 }));
 
 function reset(rows: (string | null)[][]) {
   sheet.grid = [HEADERS, ...rows].map((row) => [...row]);
   sheet.loaded.clear();
   sheet.saves = 0;
+  sheet.history = null;
 }
 
 /** Simulates someone inserting a row in Google Sheets above `beforeRow` (1-based). */
@@ -33,9 +36,15 @@ vi.mock('@/configs/env.server', () => ({
   serverEnv: {
     googleSheetId: 'sheet-id',
     googleSheetTabName: 'Lista',
+    historyTabName: 'Histórico',
     sheetStatusLabels: { done: 'ENTREGUE', pending: 'NÃO ENTREGUE' },
     sheetStatusWriteMode: 'text',
   },
+}));
+
+// `after` runs the callback once the response is sent; in tests, right away.
+vi.mock('next/server', () => ({
+  after: (task: () => unknown) => void task(),
 }));
 
 vi.mock('@/repositories/base/apiGoogleSheet', () => ({
@@ -86,15 +95,35 @@ vi.mock('google-spreadsheet', () => {
     },
   };
 
+  const historySheet = () => ({
+    async addRows(rows: string[][], options?: { raw?: boolean }) {
+      sheet.history?.rows.push(...rows);
+      sheet.history?.rawFlags.push(Boolean(options?.raw));
+    },
+    async getRows() {
+      const headers = sheet.history?.headers ?? [];
+      return (sheet.history?.rows ?? []).map((values) => ({
+        get: (header: string) => values[headers.indexOf(header)],
+      }));
+    },
+  });
+
   class GoogleSpreadsheet {
-    sheetsByTitle = { Lista: worksheet };
+    get sheetsByTitle() {
+      return sheet.history ? { Lista: worksheet, Histórico: historySheet() } : { Lista: worksheet };
+    }
     async loadInfo() {}
+    async addSheet({ headerValues }: { headerValues: string[] }) {
+      sheet.history = { headers: headerValues, rows: [], rawFlags: [] };
+      return historySheet();
+    }
   }
 
   return { GoogleSpreadsheet };
 });
 
 const repository = await import('@/repositories/google.repository');
+const history = await import('@/repositories/history.repository');
 const { RowMismatchError } = await import('@/helpers/row-identity');
 
 const ANA = ['', 'NÃO ENTREGUE', '111.444.777-35', 'ANA', '1.000.000-1', 'FAZENDA A', null];
@@ -117,11 +146,18 @@ describe('google.repository write guard', () => {
     expect(new Set(rows.map((row) => row.rowKey)).size).toBe(3);
   });
 
-  it('writes when the row is unchanged', async () => {
+  it('writes when the row is unchanged, and reports what changed', async () => {
     const { ANA: ana } = await readTargets();
-    await repository.updateStatus(ana!, true);
+    const change = await repository.updateStatus(ana!, true);
     expect(sheet.grid[1]?.[1]).toBe('ENTREGUE');
     expect(sheet.saves).toBe(1);
+    expect(change).toMatchObject({
+      row: 2,
+      name: 'ANA',
+      cpf: '111.444.777-35',
+      before: 'NÃO ENTREGUE',
+      after: 'ENTREGUE',
+    });
   });
 
   it('refuses a status write after a row was inserted above it', async () => {
@@ -162,5 +198,72 @@ describe('google.repository write guard', () => {
     if (row) row[3] = 'ANA MARIA';
     await repository.updateStatus(ana!, true);
     expect(sheet.saves).toBe(1);
+  });
+});
+
+describe('history log', () => {
+  beforeEach(() => reset([ANA, BRUNO, CARLA]));
+
+  const claims = {
+    sub: 'u1',
+    sessionId: 's1',
+    name: 'Bruna',
+    email: 'bruna@example.invalid',
+    isAdmin: true,
+  };
+
+  it('formats time in Brasília as sortable text', () => {
+    // 15:00 UTC is 12:00 in São Paulo (UTC-3, no DST since 2019).
+    expect(history.formatHistoryTime(new Date('2026-12-22T15:00:00Z'))).toBe('2026-12-22 12:00:00');
+  });
+
+  it('creates the tab on first use and stores values literally', async () => {
+    const { ANA: ana } = await readTargets();
+    const change = await repository.updateStatus(ana!, true);
+    await history.appendHistory(history.toHistoryEntries(claims, 'Status', [change]));
+
+    expect(sheet.history?.headers).toEqual([...history.HISTORY_HEADERS]);
+    expect(sheet.history?.rawFlags).toEqual([true]); // no formula injection
+    expect(sheet.history?.rows[0]).toEqual([
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
+      'Bruna',
+      'bruna@example.invalid',
+      'Status',
+      '2',
+      '111.444.777-35',
+      'ANA',
+      '1.000.000-1',
+      'NÃO ENTREGUE',
+      'ENTREGUE',
+      ana!.rowKey,
+    ]);
+  });
+
+  it('reads newest first and filters by record', async () => {
+    const { ANA: ana, BRUNO: bruno } = await readTargets();
+    await history.appendHistory(
+      history.toHistoryEntries(claims, 'Status', [
+        await repository.updateStatus(ana!, true),
+        await repository.updateStatus(bruno!, true),
+      ])
+    );
+    await history.appendHistory(
+      history.toHistoryEntries(claims, 'Status', [await repository.updateStatus(ana!, false)])
+    );
+
+    const all = await history.readHistory({ limit: 10 });
+    expect(all.map((entry) => `${entry.name}:${entry.after}`)).toEqual([
+      'ANA:NÃO ENTREGUE',
+      'BRUNO:ENTREGUE',
+      'ANA:ENTREGUE',
+    ]);
+
+    const anaOnly = await history.readHistory({ limit: 10, rowKey: ana!.rowKey });
+    expect(anaOnly).toHaveLength(2);
+    expect(await history.readHistory({ limit: 1 })).toHaveLength(1);
+  });
+
+  it('returns an empty list before anything was logged', async () => {
+    expect(await history.readHistory({ limit: 10 })).toEqual([]);
   });
 });

@@ -2,6 +2,11 @@ import { requireAdmin } from '@/helpers/auth.server';
 import { RowMismatchError } from '@/helpers/row-identity';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { getSheet, updateAllStatus, type RowTarget } from '@/repositories/google.repository';
+import {
+  formatHistoryTime,
+  recordHistory,
+  toHistoryEntries,
+} from '@/repositories/history.repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -73,7 +78,31 @@ export async function POST(request: Request) {
     // updateAllStatus re-checks each row's identity and the STATUS column
     // right before writing (defence in depth, and it closes the gap between
     // the read above and the write).
-    const updated = await updateAllStatus(stale, hasDone);
+    const changes = await updateAllStatus(stale, hasDone);
+    const updated = changes.length;
+
+    // A selection logs one line per record. The season reset logs a single
+    // summary line: 2,000 identical "-> NÃO ENTREGUE" lines would bury
+    // everything else in the tab.
+    if (selection) {
+      recordHistory(toHistoryEntries(guard, 'Status em lote', changes));
+    } else if (updated > 0) {
+      recordHistory([
+        {
+          at: formatHistoryTime(new Date()),
+          user: guard.name?.trim() || '—',
+          email: guard.email?.trim() || '',
+          action: 'Zerar temporada',
+          row: null,
+          cpf: '',
+          name: `${updated} registros`,
+          cib: '',
+          before: '',
+          after: changes[0]?.after ?? '',
+          rowKey: '',
+        },
+      ]);
+    }
 
     return Response.json({ updated, skipped: scoped.length - updated, hasDone });
   } catch (error) {

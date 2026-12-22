@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/helpers/auth.server';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { getSheet, updateStatus } from '@/repositories/google.repository';
+import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,7 +44,11 @@ export async function PATCH(request: Request) {
       return Response.json({ message: 'hasDone deve ser booleano.' }, { status: 400 });
     }
 
-    await updateStatus({ cellRange: body.cellRange, rowKey: body.rowKey }, body.hasDone);
+    const change = await updateStatus(
+      { cellRange: body.cellRange, rowKey: body.rowKey },
+      body.hasDone
+    );
+    recordHistory(toHistoryEntries(guard, 'Status', [change]));
     return Response.json({ cellRange: body.cellRange, hasDone: body.hasDone });
   } catch (error) {
     console.error('[api/v1/sheet] PATCH failed', error);

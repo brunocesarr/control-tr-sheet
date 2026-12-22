@@ -2,6 +2,7 @@ import { requireAdmin } from '@/helpers/auth.server';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { MAX_OBSERVATION_LENGTH, normaliseObservation } from '@/helpers/sheet-observations';
 import { updateObservations } from '@/repositories/google.repository';
+import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,6 +50,10 @@ export async function PATCH(request: Request) {
       { cellRange: body.cellRange, rowKey: body.rowKey },
       normaliseObservation(raw)
     );
+
+    if (result.change.before !== result.change.after) {
+      recordHistory(toHistoryEntries(guard, 'Observação', [result.change]));
+    }
 
     return Response.json({
       statusCellRange: body.cellRange,

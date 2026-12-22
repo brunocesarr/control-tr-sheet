@@ -56,12 +56,37 @@ interface LoadedSheet {
  * guards against everywhere else.
  */
 const WORKSHEET_CACHE_TTL_MS = 5 * 60_000;
-let worksheetCache: { value: Promise<GoogleSpreadsheetWorksheet>; expiresAt: number } | null = null;
+let documentCache: { value: Promise<GoogleSpreadsheet>; expiresAt: number } | null = null;
 
-async function fetchWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
+async function fetchDocument(): Promise<GoogleSpreadsheet> {
   const doc = new GoogleSpreadsheet(serverEnv.googleSheetId, getSpreadSheetAccountAuth());
   await withRetry(() => doc.loadInfo());
+  return doc;
+}
 
+/**
+ * The loaded spreadsheet (tab list included), cached like the worksheet was:
+ * the data tab and the history tab are both read from it, so the history
+ * costs no extra loadInfo() call.
+ */
+export function loadDocument(): Promise<GoogleSpreadsheet> {
+  const now = Date.now();
+  if (documentCache && documentCache.expiresAt > now) return documentCache.value;
+
+  // Cache the promise, not the result, so concurrent cold requests share one
+  // loadInfo() call instead of each starting their own.
+  const value = fetchDocument();
+  documentCache = { value, expiresAt: now + WORKSHEET_CACHE_TTL_MS };
+  value.catch(() => invalidateDocumentCache(value));
+  return value;
+}
+
+export function invalidateDocumentCache(expected?: Promise<GoogleSpreadsheet>): void {
+  if (!expected || documentCache?.value === expected) documentCache = null;
+}
+
+async function loadWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
+  const doc = await loadDocument();
   const worksheet = doc.sheetsByTitle[serverEnv.googleSheetTabName];
   if (!worksheet) {
     throw new Error(
@@ -72,29 +97,11 @@ async function fetchWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
   return worksheet;
 }
 
-function loadWorksheet(): Promise<GoogleSpreadsheetWorksheet> {
-  const now = Date.now();
-  if (worksheetCache && worksheetCache.expiresAt > now) return worksheetCache.value;
-
-  // Cache the promise, not the result, so concurrent cold requests share one
-  // loadInfo() call instead of each starting their own.
-  const value = fetchWorksheet();
-  worksheetCache = { value, expiresAt: now + WORKSHEET_CACHE_TTL_MS };
-  value.catch(() => invalidateWorksheetCache(value));
-  return value;
-}
-
-/** Drops the cached handle, e.g. after the tab was renamed or deleted. */
-function invalidateWorksheetCache(expected?: Promise<GoogleSpreadsheetWorksheet>): void {
-  if (!expected || worksheetCache?.value === expected) worksheetCache = null;
-}
-
-/** Any failure discards the handle, so a broken one never outlives one request. */
 async function withWorksheetRecovery<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
-    invalidateWorksheetCache();
+    invalidateDocumentCache();
     throw error;
   }
 }
@@ -130,6 +137,24 @@ function toCellRange(statusHeader: HeaderMatch, row: GoogleSpreadsheetRow): stri
 export interface RowTarget {
   cellRange: string;
   rowKey: string;
+}
+
+/** What one write changed, for the history log (see history.repository). */
+export interface SheetChange {
+  /** Sheet row number, as a person would find it in Google Sheets. */
+  row: number;
+  rowKey: string;
+  cpf: string;
+  name: string;
+  cib: string;
+  before: string;
+  after: string;
+}
+
+interface RowIdentity {
+  cpf: string;
+  cib: string;
+  name: string;
 }
 
 /** The identity cells (CPF, CIB, NOME) of one sheet row, as A1 ranges. */
@@ -173,7 +198,7 @@ function assertRowIdentity(
   worksheet: GoogleSpreadsheetWorksheet,
   headers: HeaderResolver,
   { cellRange, rowKey }: RowTarget
-): void {
+): RowIdentity {
   const ranges = identityRanges(headers, rowNumberOf(cellRange));
   const read = (range: string | null) => {
     if (!range) return '';
@@ -181,12 +206,9 @@ function assertRowIdentity(
     return String(cell.formattedValue ?? cell.value ?? '').trim();
   };
 
-  const current = rowIdentityKey({
-    cpf: read(ranges.cpf),
-    cib: read(ranges.cib),
-    name: read(ranges.name),
-  });
-  if (current !== rowKey) throw new RowMismatchError(cellRange);
+  const identity = { cpf: read(ranges.cpf), cib: read(ranges.cib), name: read(ranges.name) };
+  if (rowIdentityKey(identity) !== rowKey) throw new RowMismatchError(cellRange);
+  return identity;
 }
 
 function resolveWriteFormat(currentValue: unknown): StatusWriteFormat {
@@ -232,11 +254,11 @@ async function readSheet(): Promise<RawSheetRow[]> {
   );
 }
 
-export function updateStatus(target: RowTarget, hasDone: boolean): Promise<void> {
+export function updateStatus(target: RowTarget, hasDone: boolean): Promise<SheetChange> {
   return serialiseWrite(() => withWorksheetRecovery(() => writeStatus(target, hasDone)));
 }
 
-async function writeStatus(target: RowTarget, hasDone: boolean): Promise<void> {
+async function writeStatus(target: RowTarget, hasDone: boolean): Promise<SheetChange> {
   const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
   const { cellRange } = target;
 
@@ -244,22 +266,32 @@ async function writeStatus(target: RowTarget, hasDone: boolean): Promise<void> {
 
   // One loadCells call for the status cell and the row's identity cells.
   await withRetry(() => worksheet.loadCells([cellRange, ...identityRangesFor(headers, [target])]));
-  assertRowIdentity(worksheet, headers, target);
+  const identity = assertRowIdentity(worksheet, headers, target);
 
   const cell = worksheet.getCellByA1(cellRange);
+  const labels = serverEnv.sheetStatusLabels;
+  const before = toDisplayStatus(parseStatus(cell.value), labels);
 
   const format = resolveWriteFormat(cell.value);
-  cell.value = toCellValue(hasDone, format, serverEnv.sheetStatusLabels);
+  cell.value = toCellValue(hasDone, format, labels);
 
   await withRetry(() => worksheet.saveUpdatedCells());
+
+  return {
+    row: rowNumberOf(cellRange),
+    rowKey: target.rowKey,
+    ...identity,
+    before,
+    after: toDisplayStatus(hasDone, labels),
+  };
 }
 
 /**
  * Bulk write in a single saveUpdatedCells() call — one API round trip instead
  * of N, which matters against the 60 requests/minute quota.
  */
-export function updateAllStatus(targets: RowTarget[], hasDone: boolean): Promise<number> {
-  if (targets.length === 0) return Promise.resolve(0);
+export function updateAllStatus(targets: RowTarget[], hasDone: boolean): Promise<SheetChange[]> {
+  if (targets.length === 0) return Promise.resolve([]);
   return serialiseWrite(() => withWorksheetRecovery(() => writeAllStatus(targets, hasDone)));
 }
 
@@ -267,7 +299,7 @@ export function updateAllStatus(targets: RowTarget[], hasDone: boolean): Promise
  * All-or-nothing: if any target row changed identity, nothing is written, so
  * a bulk "Marcar entregue" never half-applies to a shifted sheet.
  */
-async function writeAllStatus(targets: RowTarget[], hasDone: boolean): Promise<number> {
+async function writeAllStatus(targets: RowTarget[], hasDone: boolean): Promise<SheetChange[]> {
   const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
   const cellRanges = targets.map((target) => target.cellRange);
   cellRanges.forEach((range) => assertRangeTargetsStatusColumn(range, statusHeader));
@@ -275,16 +307,26 @@ async function writeAllStatus(targets: RowTarget[], hasDone: boolean): Promise<n
   await withRetry(() =>
     worksheet.loadCells([...cellRanges, ...identityRangesFor(headers, targets)])
   );
-  targets.forEach((target) => assertRowIdentity(worksheet, headers, target));
+  // Check every row before touching any cell: all-or-nothing.
+  const identities = targets.map((target) => assertRowIdentity(worksheet, headers, target));
 
   const labels = serverEnv.sheetStatusLabels;
-  cellRanges.forEach((range) => {
-    const cell = worksheet.getCellByA1(range);
+  const after = toDisplayStatus(hasDone, labels);
+  const changes = targets.map((target, index): SheetChange => {
+    const cell = worksheet.getCellByA1(target.cellRange);
+    const before = toDisplayStatus(parseStatus(cell.value), labels);
     cell.value = toCellValue(hasDone, resolveWriteFormat(cell.value), labels);
+    return {
+      row: rowNumberOf(target.cellRange),
+      rowKey: target.rowKey,
+      ...(identities[index] as RowIdentity),
+      before,
+      after,
+    };
   });
 
   await withRetry(() => worksheet.saveUpdatedCells());
-  return cellRanges.length;
+  return changes;
 }
 
 /**
@@ -325,14 +367,14 @@ function assertRangeTargetsStatusColumn(cellRange: string, statusHeader: HeaderM
 export function updateObservations(
   target: RowTarget,
   observations: string
-): Promise<{ cellRange: string; observations: string }> {
+): Promise<{ cellRange: string; observations: string; change: SheetChange }> {
   return serialiseWrite(() => withWorksheetRecovery(() => writeObservations(target, observations)));
 }
 
 async function writeObservations(
   target: RowTarget,
   observations: string
-): Promise<{ cellRange: string; observations: string }> {
+): Promise<{ cellRange: string; observations: string; change: SheetChange }> {
   const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
   const statusCellRange = target.cellRange;
 
@@ -361,9 +403,10 @@ async function writeObservations(
   await withRetry(() =>
     worksheet.loadCells([targetRange, ...identityRangesFor(headers, [target])])
   );
-  assertRowIdentity(worksheet, headers, target);
+  const identity = assertRowIdentity(worksheet, headers, target);
 
   const cell = worksheet.getCellByA1(targetRange);
+  const before = String(cell.formattedValue ?? cell.value ?? '').trim();
 
   // null clears the cell; '' would leave an empty-string value behind that
   // reads back as a non-empty cell in some Sheets clients.
@@ -371,5 +414,9 @@ async function writeObservations(
 
   await withRetry(() => worksheet.saveUpdatedCells());
 
-  return { cellRange: targetRange, observations: value };
+  return {
+    cellRange: targetRange,
+    observations: value,
+    change: { row: rowNumber, rowKey: target.rowKey, ...identity, before, after: value },
+  };
 }
