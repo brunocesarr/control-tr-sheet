@@ -67,7 +67,7 @@ guardados no aparelho.
 | Dados           | Google Sheets API (service account) |
 | Estado servidor | TanStack React Query v5             |
 | Tokens          | `jose` (HS256, compatível com Edge) |
-| Testes          | Vitest                              |
+| Testes          | Vitest · Playwright                 |
 
 ---
 
@@ -343,6 +343,21 @@ Want me to add a `scripts/inspect-sheet.ts` one-off that prints the resolved hea
 | `npm test`           | Vitest em modo watch                    |
 | `npm run test:run`   | Vitest com cobertura                    |
 | `npm run verify`     | Roda tudo (usado no CI)                 |
+| `pnpm test:e2e`      | Testes de ponta a ponta (Playwright)    |
+
+### Testes de ponta a ponta
+
+`pnpm test:e2e` compila o app em `.next-e2e`, sobe na porta 3200 e roda
+`e2e/*.spec.ts` no Chrome instalado, em tela de celular (Pixel 7) e de desktop.
+Cobre: marcar e desfazer, linha alterada na planilha (409), observação com
+confirmação, agrupamento por produtor com ação em massa, filtro na URL com
+botão voltar, redirecionamento para o login, histórico e manifest.
+
+**Não toca na planilha nem no Appwrite reais:** a planilha e o Appwrite são
+simulados no navegador (`e2e/fixtures.ts`), o servidor recebe credenciais
+falsas (`e2e/env.ts`, que têm prioridade sobre o `.env`) e qualquer chamada de
+API sem simulação é bloqueada e reprova o teste. Use `pnpm test:e2e --ui` para
+depurar.
 
 ---
 

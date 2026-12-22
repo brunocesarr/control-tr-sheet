@@ -31,6 +31,9 @@ import tseslint from 'typescript-eslint';
 export default defineConfig([
   globalIgnores([
     '.next/**',
+    '.next-e2e/**',
+    'playwright-report/**',
+    'test-results/**',
     'out/**',
     'build/**',
     'coverage/**',
@@ -97,6 +100,18 @@ export default defineConfig([
     name: 'control-tr-sheet/tests',
     files: ['src/**/__tests__/**/*.{ts,tsx}', 'src/**/*.{test,spec}.{ts,tsx}'],
     rules: {
+      'no-restricted-syntax': 'off',
+      'no-console': 'off',
+    },
+  },
+
+  {
+    // Playwright: fixtures receive a callback named `use` (not React's), and
+    // the config reads process.env to start the E2E server.
+    name: 'control-tr-sheet/e2e',
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
       'no-restricted-syntax': 'off',
       'no-console': 'off',
     },

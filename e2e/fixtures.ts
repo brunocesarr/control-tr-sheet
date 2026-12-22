@@ -1,0 +1,231 @@
+import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
+import { SignJWT } from 'jose';
+
+import { ROW_MISMATCH_MESSAGE } from '../src/helpers/row-identity';
+import { E2E_APPWRITE_ENDPOINT, E2E_BASE_URL, E2E_JWT_SECRET, E2E_SESSION_COOKIE } from './env';
+
+/**
+ * Shared fixtures: a signed-in admin, an in-memory spreadsheet behind
+ * /api/v1/sheet*, and a guard that fails the test on any unmocked API call.
+ *
+ * Everything is intercepted in the browser (page.route), so the server's
+ * Google code never runs: the E2E server only renders pages and checks the
+ * session cookie.
+ */
+
+export interface FakeRow {
+  cellRange: string;
+  rowKey: string;
+  hasDone: boolean;
+  status: string;
+  cpf: string;
+  name: string;
+  cib?: string;
+  imovelRural?: string;
+  observations?: string;
+  deliveredAt?: string;
+}
+
+const USER = {
+  $id: 'e2e-user',
+  name: 'Ana Teste',
+  email: 'ana@e2e.test',
+  labels: ['admin'],
+  status: true,
+  emailVerification: true,
+  phoneVerification: false,
+  mfa: false,
+  prefs: {},
+  targets: [],
+  accessedAt: '2026-12-22T12:00:00.000Z',
+  registration: '2026-01-01T12:00:00.000Z',
+  passwordUpdate: '2026-01-01T12:00:00.000Z',
+  $createdAt: '2026-01-01T12:00:00.000Z',
+  $updatedAt: '2026-12-22T12:00:00.000Z',
+  phone: '',
+};
+
+/** Rows with valid CPFs; two properties share one producer. */
+export function seedRows(): FakeRow[] {
+  const row = (
+    line: number,
+    name: string,
+    cpf: string,
+    hasDone: boolean,
+    extra: Partial<FakeRow> = {}
+  ): FakeRow => ({
+    cellRange: `B${line}`,
+    rowKey: line.toString(16).padStart(8, '0'),
+    hasDone,
+    status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+    cpf,
+    name,
+    cib: `${line}.000.000-0`,
+    imovelRural: `FAZENDA ${line}`,
+    ...extra,
+  });
+  return [
+    row(2, 'ANA PEREIRA', '111.444.777-35', false),
+    row(3, 'BRUNO COSTA', '529.982.247-25', true),
+    row(4, 'CARLA DIAS', '390.533.447-05', false, { imovelRural: 'FAZENDA BOA VISTA' }),
+    row(5, 'CARLA DIAS', '390.533.447-05', false, { imovelRural: 'SITIO SANTA LUZIA' }),
+    row(6, 'DANIEL ROCHA', '987.654.321-00', false, { observations: 'Aguardando procuração' }),
+  ];
+}
+
+export interface Calls {
+  status: { cellRange: string; rowKey: string; hasDone: boolean }[];
+  bulk: { hasDone: boolean; targets?: { cellRange: string; rowKey: string }[] }[];
+  observations: { cellRange: string; rowKey: string; observations: string }[];
+  unexpected: string[];
+}
+
+export interface FakeSheet {
+  rows: FakeRow[];
+  calls: Calls;
+  /** Answers the next status write with 409 row-mismatch (moved row). */
+  failNextWriteWithMismatch: () => void;
+}
+
+async function mintSession(): Promise<string> {
+  return new SignJWT({
+    sessionId: 'e2e-session',
+    isAdmin: true,
+    email: USER.email,
+    name: USER.name,
+  })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setSubject(USER.$id)
+    .setIssuer('control-tr-sheet')
+    .setAudience('control-tr-sheet:web')
+    .setIssuedAt()
+    .setExpirationTime('2h')
+    .sign(new TextEncoder().encode(E2E_JWT_SECRET));
+}
+
+const json = (route: Route, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
+  let mismatchNext = false;
+  sheet.failNextWriteWithMismatch = () => {
+    mismatchNext = true;
+  };
+
+  // Registered first = matched last: anything below that is not mocked.
+  await page.route('**/api/v1/**', (route) => {
+    sheet.calls.unexpected.push(`${route.request().method()} ${route.request().url()}`);
+    return route.abort();
+  });
+
+  // Session: reading the cookie is the real server route (it only verifies the
+  // JWT). Creating or deleting it would call Appwrite server-side: faked.
+  await page.route('**/api/v1/auth/session', (route) =>
+    route.request().method() === 'GET' ? route.continue() : json(route, { ok: true })
+  );
+
+  await page.route(`${E2E_APPWRITE_ENDPOINT}/**`, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (route.request().method() === 'GET' && pathname.endsWith('/account')) {
+      return json(route, USER);
+    }
+    return json(route, { message: 'not mocked', code: 404 }, 404);
+  });
+
+  await page.route('**/api/v1/sheet', async (route, request) => {
+    if (request.method() === 'GET') return json(route, sheet.rows);
+    if (request.method() !== 'PATCH') return route.abort();
+
+    const body = parseBody(request) as Calls['status'][number];
+    sheet.calls.status.push(body);
+    if (mismatchNext) {
+      mismatchNext = false;
+      return json(route, { message: ROW_MISMATCH_MESSAGE, code: 'row-mismatch' }, 409);
+    }
+    const row = sheet.rows.find((r) => r.cellRange === body.cellRange);
+    if (row) Object.assign(row, statusOf(body.hasDone));
+    return json(route, { cellRange: body.cellRange, hasDone: body.hasDone });
+  });
+
+  await page.route('**/api/v1/sheet/update-all-status', (route, request) => {
+    const body = parseBody(request) as Calls['bulk'][number];
+    sheet.calls.bulk.push(body);
+    const targets = body.targets ?? sheet.rows;
+    let updated = 0;
+    for (const target of targets) {
+      const row = sheet.rows.find((r) => r.cellRange === target.cellRange);
+      if (row && row.hasDone !== body.hasDone) {
+        Object.assign(row, statusOf(body.hasDone));
+        updated += 1;
+      }
+    }
+    return json(route, {
+      updated,
+      skipped: targets.length - updated,
+      changed: targets.map(({ cellRange, rowKey }) => ({ cellRange, rowKey })),
+    });
+  });
+
+  await page.route('**/api/v1/sheet/observations', (route, request) => {
+    const body = parseBody(request) as Calls['observations'][number];
+    sheet.calls.observations.push(body);
+    const row = sheet.rows.find((r) => r.cellRange === body.cellRange);
+    const observations = body.observations.trim();
+    if (row) row.observations = observations || undefined;
+    return json(route, {
+      statusCellRange: body.cellRange,
+      observationsCellRange: body.cellRange.replace(/^[A-Z]+/, 'G'),
+      observations,
+    });
+  });
+
+  await page.route('**/api/v1/history**', (route) =>
+    json(route, [
+      {
+        at: '2026-12-22 09:30:00',
+        user: 'Ana Teste',
+        email: USER.email,
+        action: 'Status',
+        row: 3,
+        cpf: '529.982.247-25',
+        name: 'BRUNO COSTA',
+        cib: '3.000.000-0',
+        before: 'NÃO ENTREGUE',
+        after: 'ENTREGUE',
+        rowKey: '00000003',
+      },
+    ])
+  );
+}
+
+const statusOf = (hasDone: boolean) => ({
+  hasDone,
+  status: hasDone ? 'ENTREGUE' : 'NÃO ENTREGUE',
+});
+
+const parseBody = (request: Request): unknown => JSON.parse(request.postData() ?? 'null');
+
+export const test = base.extend<{ sheet: FakeSheet }>({
+  sheet: async ({ page, context }, use) => {
+    const sheet: FakeSheet = {
+      rows: seedRows(),
+      calls: { status: [], bulk: [], observations: [], unexpected: [] },
+      failNextWriteWithMismatch: () => {},
+    };
+    await context.addCookies([
+      { name: E2E_SESSION_COOKIE, value: await mintSession(), url: E2E_BASE_URL, httpOnly: true },
+    ]);
+    await installFakes(page, sheet);
+
+    await use(sheet);
+
+    expect(sheet.calls.unexpected, 'API calls without a mock').toEqual([]);
+  },
+});
+
+export { expect };
+
+/** The record as rendered: a card on phones and tablets, a table row on desktop. */
+export function record(page: Page, name: string, nth = 0) {
+  return page.locator('article, tbody tr').filter({ hasText: name }).nth(nth);
+}

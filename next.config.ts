@@ -19,6 +19,10 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
 
+  // The end-to-end build (playwright.config.ts) goes to its own folder, so it
+  // never replaces a regular build (it is compiled with fake endpoints).
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+
   images: {
     // Only local assets are served (public/img/login-img.jpg), so no
     // remotePatterns are needed. `images.domains` is deprecated in 16 anyway.
