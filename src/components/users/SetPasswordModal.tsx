@@ -79,7 +79,7 @@ export default function SetPasswordModal({ user, onClose, onConfirm }: SetPasswo
               {failure}
             </p>
           )}
-          <div className="flex gap-3">
+          <div className="modal-actions flex gap-3">
             <button
               type="button"
               onClick={onClose}

@@ -190,7 +190,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
             </m.p>
           )}
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+          <div className="modal-actions flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
             {hadObservation && (
               <m.button
                 type="button"

@@ -29,7 +29,7 @@ export default function Navbar({ children, eyebrow, actions }: INavbarProps) {
 
         <div className="min-w-0 flex-1">
           {eyebrow && (
-            <span className="block text-[11px] leading-none font-semibold tracking-[0.12em] text-emerald-700 uppercase">
+            <span className="block truncate text-[11px] leading-none font-semibold tracking-[0.12em] text-emerald-700 uppercase">
               {eyebrow}
             </span>
           )}

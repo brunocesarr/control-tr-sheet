@@ -316,7 +316,7 @@ function CloseSeasonModal({ onClose }: { onClose: () => void }) {
             {messageOf(mutation.error, 'Não foi possível fechar a temporada.')}
           </p>
         )}
-        <div className="flex gap-3">
+        <div className="modal-actions flex gap-3">
           <button
             type="button"
             onClick={onClose}

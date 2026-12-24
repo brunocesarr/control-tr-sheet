@@ -9,6 +9,7 @@ import AccessDetails from '@/components/users/AccessDetails';
 import PasswordField from '@/components/users/PasswordField';
 import { generatePassword } from '@/helpers/password';
 import { validateEmail, validateName, validatePassword } from '@/helpers/validators';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { CreateUserInput } from '@/interfaces/users';
 
 interface NewUserModalProps {
@@ -28,6 +29,8 @@ const ROLE_OPTIONS = [
  * form and the generated password start fresh.
  */
 export default function NewUserModal({ open, onClose, onCreate }: NewUserModalProps) {
+  /** Phones: no autofocus, or the keyboard covers the sheet as it opens. */
+  const finePointer = useMediaQuery('(pointer: fine)');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<'user' | 'admin'>('user');
@@ -94,7 +97,7 @@ export default function NewUserModal({ open, onClose, onCreate }: NewUserModalPr
             onBlur={() => setTouched(true)}
             error={emailError}
             disabled={isSubmitting}
-            autoFocus
+            autoFocus={finePointer}
           />
           <TextField
             label="Nome (opcional)"
@@ -148,7 +151,7 @@ export default function NewUserModal({ open, onClose, onCreate }: NewUserModalPr
             </p>
           )}
 
-          <div className="flex gap-3 pt-1">
+          <div className="modal-actions flex gap-3">
             <button
               type="button"
               onClick={onClose}

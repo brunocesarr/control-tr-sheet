@@ -129,6 +129,32 @@ body {
   }
 }
 
+/* Action row of a modal form (Cancelar / Salvar). Sticks to the bottom of
+   the modal's scrolling body, edge to edge, so the buttons stay reachable on
+   a phone however long the form is, keyboard open or not. Relies on the
+   --modal-pad set by Modal's body; place it as the last element. */
+@utility modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: calc(var(--modal-pad, 1.5rem) * -1);
+  margin-bottom: calc(var(--modal-pad, 1.5rem) * -1);
+  padding: 0.75rem var(--modal-pad, 1.5rem) max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-slate-100);
+  background-color: var(--color-surface);
+}
+
+/* iOS Safari zooms the page into any field under 16px when it gets focus,
+   and does not zoom back out. Touch screens get 16px fields; desktop keeps the
+   denser text-sm. Unlayered, so it wins over the text-* utilities. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
 /* Sheen used by the progress bar. Paused under reduced-motion.
    The element starts at left:-100% and is half the bar wide, so it must travel
    400% of its own width to cross the whole bar (200% stopped mid-way). */

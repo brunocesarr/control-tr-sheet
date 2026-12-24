@@ -118,6 +118,12 @@ test.describe('security', () => {
     await page.clock.install();
     await page.goto('/registros');
     await expect(record(page, 'ANA PEREIRA')).toBeVisible();
+    // The list does not wait for the session bootstrap, so a visible row does
+    // not mean the idle tracker is running. Jumping the clock before it starts
+    // made it count from the jumped time, and the session never expired. The
+    // tracker writes its first activity mark as it starts: wait for that.
+    // Same key as ACTIVITY_STORAGE_KEY in src/contexts/useAuthContext.tsx.
+    await page.waitForFunction(() => localStorage.getItem('ctr-last-activity') !== null);
 
     await page.clock.fastForward('31:00');
     await expect(page).toHaveURL(/\/login\?.*reason=expired/);
