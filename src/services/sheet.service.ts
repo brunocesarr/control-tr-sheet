@@ -1,6 +1,11 @@
+import type { NewRecordInput } from '@/helpers/new-record';
 import { detectDocumentType, validateDocument } from '@/helpers/validators';
 import type { RawSheetRow, SheetRowData } from '@/interfaces/tr-sheet';
 import {
+  createRecord,
+  deleteRecordRow,
+  type RecordFieldsInput,
+  updateRecordFields,
   ObservationUpdateResult,
   readManagerSheet,
   type RowRef,
@@ -53,4 +58,16 @@ export async function setRowObservations(
   observations: string
 ): Promise<ObservationUpdateResult> {
   return updateTRObservations(row, observations);
+}
+
+export async function addRecord(input: NewRecordInput): Promise<SheetRowData> {
+  return enrich(await createRecord(input));
+}
+
+export async function removeRecord(row: RowRef): Promise<void> {
+  await deleteRecordRow(row);
+}
+
+export async function editRecordFields(row: RowRef, fields: RecordFieldsInput) {
+  return updateRecordFields(row, fields);
 }

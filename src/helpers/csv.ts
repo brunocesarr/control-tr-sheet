@@ -1,3 +1,4 @@
+import type { HistoryEntry } from '@/interfaces/history';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
 import { formatIsoDate } from '@/helpers/delivery-pace';
 import { formatDocument } from '@/helpers/utils';
@@ -57,6 +58,42 @@ export function rowsToCsv(rows: readonly SheetRowData[]): string {
   }
 
   // CRLF is what Excel expects.
+  return BOM + lines.join('\r\n');
+}
+
+/** The change log as a spreadsheet, same conventions as rowsToCsv. */
+export function historyToCsv(entries: readonly HistoryEntry[]): string {
+  const headers = [
+    'DATA (BRASÍLIA)',
+    'USUÁRIO',
+    'E-MAIL',
+    'AÇÃO',
+    'LINHA',
+    'CPF / CNPJ',
+    'NOME',
+    'CIB',
+    'ANTES',
+    'DEPOIS',
+  ];
+  const lines = [headers.join(DELIMITER)];
+  for (const entry of entries) {
+    lines.push(
+      [
+        entry.at,
+        entry.user,
+        entry.email,
+        entry.action,
+        entry.row === null ? '' : String(entry.row),
+        entry.cpf,
+        entry.name,
+        entry.cib,
+        entry.before,
+        entry.after,
+      ]
+        .map(escapeCell)
+        .join(DELIMITER)
+    );
+  }
   return BOM + lines.join('\r\n');
 }
 

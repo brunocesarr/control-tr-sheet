@@ -27,7 +27,7 @@ export default function DuplicatesNotice() {
       <button
         type="button"
         onClick={() => setStatusFilter('duplicates')}
-        className="inline-flex h-9 shrink-0 items-center rounded-xl bg-white px-3 text-sm font-semibold text-amber-900 shadow-card focus-ring transition-colors hover:bg-amber-100">
+        className="inline-flex h-9 shrink-0 items-center rounded-xl bg-surface px-3 text-sm font-semibold text-amber-900 shadow-card focus-ring transition-colors hover:bg-amber-100">
         Revisar
       </button>
     </div>

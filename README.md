@@ -19,7 +19,7 @@ e controle de acesso por função.
 - [Começando](#começando)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Configurando o Google Sheets](#configurando-o-google-sheets)
-- [Configurando o Appwrite](#configurando-o-appwrite)
+- [Configurando o login (Firebase)](#configurando-o-login-firebase)
 - [Scripts](#scripts)
 - [API](#api)
 - [Deploy](#deploy)
@@ -29,15 +29,17 @@ e controle de acesso por função.
 
 ## Funcionalidades
 
-- 🔐 Login, cadastro e gestão de perfil via Appwrite
-- 👥 Controle de acesso por função (label `admin` no Appwrite)
+- 🔐 Login por e-mail e senha via Firebase Auth, sem cadastro aberto
+- 👥 Quem entra, e como admin, fica na aba "Usuários" da planilha, gerenciada
+  pela tela `/users` (criar login, definir senha, bloquear, mudar papel)
 - 📊 Tabela de ITRs com busca por nome, CPF, CIB, imóvel e observações
 - ✅ Alternância de status por linha, com atualização otimista
 - ⚡ Ação em massa que compara antes de gravar (economiza cota da API)
 - 📄 Paginação com tamanho de página configurável e persistido
 - 🇧🇷 Interface em português, com validação de CPF por dígito verificador
 - 🛡️ Gravação recusada se a linha da planilha mudou (inserções/ordenação feitas direto no Sheets)
-- 🕓 Histórico de alterações (aba "Histórico" na planilha + página `/history`)
+- ➕ Inclusão de registros (no fim da planilha, no formato dela, recusando CPF/CNPJ + CIB repetidos) e exclusão com confirmação e "Desfazer"
+- 🕓 Histórico de alterações (Firestore + página `/history`; veja `docs/decisoes/0003-historico-no-firestore.md`)
 - ↩️ "Desfazer" nas edições do dia a dia e confirmação nas ações destrutivas
 - 🏡 Agrupamento por produtor (CPF com vários imóveis), com seleção de todos
 - 📅 Data da entrega (coluna opcional `DATA ENTREGA`), ritmo da temporada e prazo com alerta
@@ -63,7 +65,7 @@ guardados no aparelho.
 | Framework       | Next.js 16 (App Router) · React 19  |
 | Linguagem       | TypeScript (strict)                 |
 | Estilo          | Tailwind CSS v4                     |
-| Autenticação    | Appwrite Cloud                      |
+| Autenticação    | Firebase Auth (plano Spark, grátis) |
 | Dados           | Google Sheets API (service account) |
 | Estado servidor | TanStack React Query v5             |
 | Tokens          | `jose` (HS256, compatível com Edge) |
@@ -99,18 +101,18 @@ quebra o build — é assim que garantimos que o segredo nunca vá para o browse
 ### Estrutura de pastas
 
 ```
-text
 src/
 ├─ app/                 rotas, layouts, route handlers
 ├─ components/          UI reutilizável
-├─ configs/             env (client/server), Appwrite, chaves de cache
-├─ contexts/            AuthProvider, SheetProvider
-├─ helpers/             jwt (server), validators (puro), utils
+├─ configs/             env (client/server), Firebase, chaves de cache
+├─ contexts/            useAuthContext, useSheetContext
+├─ helpers/             jwt, sessão/papel, trava de escrita, regras de domínio
+├─ hooks/               hooks de UI (persistência, atalhos, PDF…)
 ├─ interfaces/          tipos de domínio
 ├─ providers/           QueryProvider
 ├─ repositories/        acesso a dados (client + Google)
 ├─ services/            regras de aplicação
-└─ middleware.ts        proteção de rota na borda
+└─ proxy.ts             proteção de rota (antigo middleware.ts; Next 16, runtime Node)
 ```
 
 ---
@@ -120,22 +122,27 @@ src/
 O fluxo é um handshake em duas etapas. **O browser nunca assina um token e
 nunca lê o cookie de sessão.**
 
-```
-text
-1. account.createEmailPasswordSession(email, senha)  → Appwrite valida
-2. account.createJWT()                               → JWT curto do Appwrite
-3. POST /api/v1/auth/session { jwt }
-└─ servidor chama o Appwrite com o JWT e obtém o usuário autoritativo
-└─ assina nosso token HS256 com JWT_SECRET
-└─ grava cookie httpOnly + secure + sameSite=lax
-4. middleware.ts verifica a ASSINATURA em toda requisição protegida
+```text
+1. signInWithEmailAndPassword(email, senha)   → Firebase confere a senha
+2. user.getIdToken()                          → ID token do Firebase (RS256)
+3. POST /api/v1/auth/session { idToken }
+   └─ servidor verifica a assinatura do token com as chaves públicas do Google
+   └─ confere o e-mail na aba "Usuários" (ou em OWNER_EMAILS)
+   └─ assina nosso token HS256 com JWT_SECRET
+   └─ grava cookie httpOnly + secure + sameSite=lax
+4. proxy.ts verifica a ASSINATURA em toda requisição protegida
 ```
 
 Pontos importantes:
 
-- A label `admin` é lida do registro devolvido pelo Appwrite, **nunca** do
-  corpo da requisição — portanto não é falsificável.
-- `/home` exige `admin`; a checagem acontece no middleware, então usuários
+- **Ter conta no Firebase não dá acesso.** Só entra quem está na aba
+  "Usuários" (sem "Não" na coluna Ativo) ou em `OWNER_EMAILS`.
+- O papel vem da planilha, lido no servidor, **nunca** do corpo da
+  requisição — portanto não é falsificável. A cada ~1 minuto o servidor
+  reconfere a aba: bloquear alguém ou trocar o papel vale em seguida.
+- Os donos (`OWNER_EMAILS`) são sempre admin e não dependem da planilha, então
+  ninguém consegue tirá-los do sistema editando a aba.
+- `/home` (visão geral) e `/registros` (lista) exigem `admin`; a checagem acontece no middleware, então usuários
   comuns são redirecionados para `/profile` antes de qualquer renderização.
 - Os route handlers repetem `requireAdmin()` (defesa em profundidade).
 - O cookie é renovado automaticamente a cada 45 min enquanto a aba estiver
@@ -145,8 +152,8 @@ Pontos importantes:
 
 ## Começando
 
-**Pré-requisitos:** Node 26 (veja `.nvmrc`), uma conta Appwrite Cloud e uma service
-account do Google Cloud com a Sheets API habilitada.
+**Pré-requisitos:** Node 26 (veja `.nvmrc`), um projeto no Firebase com login por
+e-mail e senha e uma service account do Google Cloud com a Sheets API habilitada.
 
 ```
 bash
@@ -178,27 +185,30 @@ aceitar tokens inseguros.
 Consulte [`.env.example`](./.env.example) para a lista completa e comentada
 (com valores padrão e como gerar cada segredo).
 
-| Variável                                  | Escopo   | Obrigatória | Na Vercel                  | Descrição                                                                       |
-| ----------------------------------------- | -------- | :---------: | -------------------------- | ------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_APPWRITE_ENDPOINT`           | browser  |     ⬜      | —                          | Endpoint do Appwrite (padrão `https://cloud.appwrite.io/v1`)                    |
-| `NEXT_PUBLIC_APP_WRITE_PROJECT_ID`        | browser  |     ✅      | Dev · Preview · Prod       | ID do projeto no Appwrite                                                       |
-| `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ⬜      | —                          | URL absoluta da app para chamadas do servidor (padrão `VERCEL_URL` / localhost) |
-| `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      | —                          | Sufixo das chaves do localStorage por ambiente                                  |
-| `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      | Preview · Prod (🔒 Secret) | Chave de obfuscação do localStorage (padrão `control-tr-sheet`)                 |
-| `NEXT_PUBLIC_SEASON_DEADLINE`             | browser  |     ⬜      | —                          | Prazo da temporada (`AAAA-MM-DD`): contagem regressiva e alerta no painel       |
-| `JWT_SECRET`                              | servidor |     ✅      | Dev · Preview · Prod       | Assina o cookie de sessão (HS256, ≥ 32 caracteres)                              |
-| `SESSION_TTL_SECONDS`                     | servidor |     ⬜      | —                          | Duração da sessão (padrão `3600`)                                               |
-| `CRON_SECRET`                             | servidor |     ✅      | Preview · Prod (🔒 Secret) | Protege `/api/v1/cron/*` (≥ 16 caracteres)                                      |
-| `APPWRITE_API_KEY`                        | servidor |     ⬜      | Preview · Prod (🔒 Secret) | API key Appwrite com escopo `health.read` (keep-alive)                          |
-| `GOOGLE_SERVICE_SHEET_ID`                 | servidor |     ✅      | Dev · Preview · Prod       | ID da planilha                                                                  |
-| `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      | Dev · Preview · Prod       | E-mail da service account                                                       |
-| `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      | Dev · Preview · Prod       | Chave privada PEM da service account (`\n` literais)                            |
-| `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      | Preview · Prod             | Nome da aba (padrão `Lista de ITR's`)                                           |
-| `GOOGLE_SHEET_HISTORY_TAB_NAME`           | servidor |     ⬜      | —                          | Aba do histórico de alterações (padrão `Histórico`; criada na 1ª alteração)     |
-| `GOOGLE_SHEET_STATUS_DONE`                | servidor |     ⬜      | Preview · Prod             | Texto de STATUS entregue (padrão `ENTREGUE`)                                    |
-| `GOOGLE_SHEET_STATUS_PENDING`             | servidor |     ⬜      | Preview · Prod             | Texto de STATUS pendente (padrão `NÃO ENTREGUE`)                                |
-| `GOOGLE_SHEET_STATUS_WRITE_MODE`          | servidor |     ⬜      | Preview · Prod             | `auto` \| `boolean` \| `text` (padrão `auto`)                                   |
-| `_APP_ENV`                                | —        |     ⬜      | Prod                       | Rótulo do ambiente; não é lido pelo código                                      |
+| Variável                                  | Escopo   | Obrigatória | Na Vercel                  | Descrição                                                                                                                                                        |
+| ----------------------------------------- | -------- | :---------: | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`            | browser  |     ✅      | Dev · Preview · Prod       | `apiKey` do app web no Firebase (pública por natureza)                                                                                                           |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`        | browser  |     ✅      | Dev · Preview · Prod       | `authDomain` do app web no Firebase                                                                                                                              |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`         | browser  |     ✅      | Dev · Preview · Prod       | `projectId` do Firebase; também valida o ID token no servidor                                                                                                    |
+| `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ⬜      | —                          | URL absoluta da app para chamadas do servidor (padrão `VERCEL_URL` / localhost)                                                                                  |
+| `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      | —                          | Sufixo das chaves do localStorage por ambiente                                                                                                                   |
+| `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      | Preview · Prod (🔒 Secret) | Chave de obfuscação do localStorage (padrão `control-tr-sheet`)                                                                                                  |
+| `NEXT_PUBLIC_SEASON_DEADLINE`             | browser  |     ⬜      | —                          | Prazo da temporada (`AAAA-MM-DD`): contagem regressiva e alerta no painel                                                                                        |
+| `JWT_SECRET`                              | servidor |     ✅      | Dev · Preview · Prod       | Assina o cookie de sessão (HS256, ≥ 32 caracteres)                                                                                                               |
+| `SESSION_TTL_SECONDS`                     | servidor |     ⬜      | —                          | Duração da sessão (padrão `3600`)                                                                                                                                |
+| `OWNER_EMAILS`                            | servidor |     ⬜      | Dev · Preview · Prod       | E-mails dos donos (dev), separados por vírgula: sempre admin                                                                                                     |
+| `FIREBASE_CLIENT_EMAIL`                   | servidor |     ⬜      | Preview · Prod (🔒 Secret) | `client_email` da service account do Firebase Admin (tela Usuários)                                                                                              |
+| `FIREBASE_PRIVATE_KEY`                    | servidor |     ⬜      | Preview · Prod (🔒 Secret) | `private_key` da mesma service account (`\n` literais)                                                                                                           |
+| `GOOGLE_SHEET_USERS_TAB_NAME`             | servidor |     ⬜      | —                          | Aba de usuários com acesso (padrão `Usuários`; criada no 1º login)                                                                                               |
+| `GOOGLE_SERVICE_SHEET_ID`                 | servidor |     ✅      | Dev · Preview · Prod       | ID da planilha                                                                                                                                                   |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      | Dev · Preview · Prod       | E-mail da service account                                                                                                                                        |
+| `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      | Dev · Preview · Prod       | Chave privada PEM da service account (`\n` literais)                                                                                                             |
+| `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      | Preview · Prod             | Nome da aba (padrão `Lista de ITR's`)                                                                                                                            |
+| `GOOGLE_SHEET_HISTORY_TAB_NAME`           | servidor |     ⬜      | —                          | Aba do histórico antigo (padrão `Histórico`). Com o Firestore, é copiada uma vez e não recebe mais gravações; sem a conta de serviço, continua sendo o histórico |
+| `GOOGLE_SHEET_STATUS_DONE`                | servidor |     ⬜      | Preview · Prod             | Texto de STATUS entregue (padrão `ENTREGUE`)                                                                                                                     |
+| `GOOGLE_SHEET_STATUS_PENDING`             | servidor |     ⬜      | Preview · Prod             | Texto de STATUS pendente (padrão `NÃO ENTREGUE`)                                                                                                                 |
+| `GOOGLE_SHEET_STATUS_WRITE_MODE`          | servidor |     ⬜      | Preview · Prod             | `auto` \| `boolean` \| `text` (padrão `auto`)                                                                                                                    |
+| `_APP_ENV`                                | —        |     ⬜      | Prod                       | Rótulo do ambiente; não é lido pelo código                                                                                                                       |
 
 Na Vercel também existe `ENABLE_EXPERIMENTAL_COREPACK=1`, usada só no build
 para o Corepack ativar a versão do pnpm definida em `packageManager`.
@@ -212,7 +222,7 @@ npx vercel env pull --environment=production .env.vercel
 
 Variáveis do tipo **Secret** (🔒 na tabela) não podem ser baixadas: o CLI
 grava `[SENSITIVE]` no lugar. Para desenvolvimento local, gere valores próprios
-(`CRON_SECRET`) ou deixe em branco as opcionais. Algumas variáveis existem só
+(`JWT_SECRET`) ou deixe em branco as opcionais. Algumas variáveis existem só
 em Preview/Production, por isso use `--environment=production` em vez do padrão
 (`development`).
 
@@ -318,14 +328,50 @@ Want me to add a `scripts/inspect-sheet.ts` one-off that prints the resolved hea
 
 ---
 
-## Configurando o Appwrite
+## Configurando o login (Firebase)
 
-1. Crie um projeto no Appwrite Cloud.
-2. Em **Settings → Platforms**, adicione uma _Web App_ com os hostnames
-   `localhost` e o domínio de produção.
-3. Habilite o provedor **Email/Password** em _Auth_.
-4. Para conceder acesso ao dashboard, adicione a label `admin` ao usuário em
-   _Auth → Users → (usuário) → Labels_.
+Uma vez, no [Console do Firebase](https://console.firebase.google.com):
+
+1. **Authentication → Sign-in method:** ative **E-mail/senha**.
+2. **Authentication → Settings → User actions:** desmarque **Enable create
+   (sign-up)**. Assim só o admin cria contas. (Mesmo sem isso, uma conta criada
+   por fora não entra: falta a linha na aba "Usuários".)
+3. **Authentication → Settings → Authorized domains:** confira `localhost` e
+   adicione o domínio de produção.
+4. Copie `apiKey`, `authDomain` e `projectId` do app web (**Project settings →
+   Your apps**) para as variáveis `NEXT_PUBLIC_FIREBASE_*`.
+
+5. **Project settings → Service accounts → Generate new private key:** copie
+   `client_email` e `private_key` para `FIREBASE_CLIENT_EMAIL` e
+   `FIREBASE_PRIVATE_KEY`. É o que permite à tela **Usuários** criar logins e
+   definir senhas.
+
+### Dando acesso a alguém
+
+Pela tela **Usuários** (menu Administração, só para admin):
+
+- **Novo usuário:** e-mail, nome, papel e uma senha inicial (já vem gerada).
+  Ao criar, a tela mostra o texto pronto para enviar à pessoa, com endereço,
+  e-mail e senha. Peça que ela troque a senha em **Perfil → Segurança**.
+- **Esqueceu a senha?** Menu da pessoa → **Definir nova senha**. Não há
+  recuperação por e-mail.
+- **Bloquear / Desbloquear**, **Tornar administrador / usuário** e **Remover**
+  valem em até 1 minuto, inclusive para quem está com o app aberto.
+- O dono (`OWNER_EMAILS`) não pode ser alterado pela tela, e ninguém consegue
+  bloquear, remover ou rebaixar a si mesmo.
+
+Por baixo, a tela escreve na aba **Usuários** da planilha (que também pode ser
+editada à mão) e no Firebase:
+
+| E-mail           | Nome   | Papel         | Ativo |
+| ---------------- | ------ | ------------- | ----- |
+| fulano@gmail.com | Fulano | Usuário       | Sim   |
+| ciclano@x.com.br |        | Administrador | Não   |
+
+- **Papel:** `Administrador` vê o painel; qualquer outro valor só o perfil.
+- **Ativo:** vazio ou `Sim` libera; `Não` bloqueia.
+- Uma linha digitada à mão sem login no Firebase aparece na tela como
+  **Sem login**: use **Criar login** no menu dela.
 
 ---
 
@@ -345,11 +391,11 @@ Want me to add a `scripts/inspect-sheet.ts` one-off that prints the resolved hea
 | `npm run verify`     | Roda tudo (usado no CI)                 |
 | `pnpm test:e2e`      | Testes de ponta a ponta (Playwright)    |
 
-### Decisões em aberto
+### Decisões
 
 - [0001 · Dependência do plano gratuito do Appwrite](./docs/decisoes/0001-dependencia-do-appwrite.md):
-  projetos Free sem atividade por 7 dias são pausados e, após 90 dias pausados,
-  apagados.
+  substituída pela 0002.
+- [0002 · Login com Firebase Auth e acesso pela planilha](./docs/decisoes/0002-login-com-firebase.md).
 
 ### Monitoramento de erros
 
@@ -362,7 +408,7 @@ Erros viram uma linha JSON nos logs do servidor (Vercel → projeto → **Logs**
 
 Para ver só esses, busque por `"event":"client-error"` ou `"event":"server-error"`.
 Cada linha traz a rota (sem query string), a mensagem e, no navegador, o id do
-usuário no Appwrite. CPF/CNPJ e e-mails são mascarados antes de sair do
+usuário no Firebase (uid). CPF/CNPJ e e-mails são mascarados antes de sair do
 navegador e de novo no servidor (`src/helpers/error-report.ts`). Erros 4xx
 esperados (validação, linha alterada, sessão expirada) não são reportados.
 
@@ -378,10 +424,10 @@ Cobre: marcar e desfazer, linha alterada na planilha (409), observação com
 confirmação, agrupamento por produtor com ação em massa, filtro na URL com
 botão voltar, redirecionamento para o login, histórico e manifest.
 
-**Não toca na planilha nem no Appwrite reais:** a planilha e o Appwrite são
-simulados no navegador (`e2e/fixtures.ts`), o servidor recebe credenciais
-falsas (`e2e/env.ts`, que têm prioridade sobre o `.env`) e qualquer chamada de
-API sem simulação é bloqueada e reprova o teste. Use `pnpm test:e2e --ui` para
+**Não toca na planilha nem no Firebase reais:** a planilha é simulada no
+navegador (`e2e/fixtures.ts`), o servidor recebe credenciais falsas
+(`e2e/env.ts`, que têm prioridade sobre o `.env`) e qualquer chamada de API
+sem simulação, inclusive ao Firebase, é bloqueada e reprova o teste. Use `pnpm test:e2e --ui` para
 depurar.
 
 ---
@@ -392,8 +438,12 @@ Todas as rotas exigem o cookie de sessão. Rotas de planilha exigem `admin`.
 
 | Método   | Rota                              | Corpo                    | Resposta                 |
 | -------- | --------------------------------- | ------------------------ | ------------------------ |
-| `POST`   | `/api/v1/auth/session`            | `{ jwt }`                | `{ user, expiresAt }`    |
+| `POST`   | `/api/v1/auth/session`            | `{ idToken }`            | `{ user, isAdmin, expiresAt }` |
 | `DELETE` | `/api/v1/auth/session`            | —                        | `{ message }`            |
+| `GET`    | `/api/v1/users` (admin)           | —                        | `{ users, adminConfigured }` |
+| `POST`   | `/api/v1/users` (admin)           | `{ email, name, role, password }` | `{ created }`   |
+| `PATCH`  | `/api/v1/users` (admin)           | `{ email, name?, role?, active?, password? }` | `{ ok }` |
+| `DELETE` | `/api/v1/users` (admin)           | `{ email }`              | `{ ok }`                 |
 | `GET`    | `/api/v1/sheet`                   | —                        | `SheetRowData[]`         |
 | `PATCH`  | `/api/v1/sheet`                   | `{ cellRange, hasDone }` | `{ cellRange, hasDone }` |
 | `POST`   | `/api/v1/sheet/update-all-status` | `{ hasDone }`            | `{ updated, skipped }`   |

@@ -36,7 +36,7 @@ export default function Tabs<T extends string>({ tabs, active, onChange, scope }
   return (
     <div
       role="tablist"
-      className="flex scrollbar-slim gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-card">
+      className="flex scrollbar-slim gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-surface p-1.5 shadow-card">
       {tabs.map(({ id, label, icon: Icon, tone = 'default', alert }) => {
         const isActive = id === active;
 
@@ -53,7 +53,7 @@ export default function Tabs<T extends string>({ tabs, active, onChange, scope }
              * `isolate` is the fix for the invisible active tab.
              *
              * The pill previously used `-z-10`, which escaped this button and
-             * painted behind the tablist's own `bg-white` — so the pill vanished
+             * painted behind the tablist's own `bg-surface` — so the pill vanished
              * and `text-white` sat on a white background. The pill is now a
              * plain `absolute inset-0` layer with the label lifted above it by
              * `relative z-10`, and `isolate` contains the whole stack here.

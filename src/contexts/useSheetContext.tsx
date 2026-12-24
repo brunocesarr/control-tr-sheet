@@ -40,9 +40,12 @@ import {
 } from '@/hooks/usePersistedPageSize';
 import { showUndoToast } from '@/components/ui/UndoToast';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
-import type { RowRef } from '@/repositories/sheet.repository';
+import type { RecordFieldsInput, RowRef } from '@/repositories/sheet.repository';
 import {
+  addRecord,
+  editRecordFields,
   getManagerTable,
+  removeRecord,
   setAllRowsStatus,
   setRowObservations,
   setRowStatus,
@@ -97,6 +100,13 @@ export interface SheetContextValue {
   deliveryPace: DeliveryPace | null;
   /** Records present in more than one row, over the full dataset. */
   duplicateGroups: DuplicateGroup<SheetRowData>[];
+  /**
+   * ISO delivery date of every delivered record that carries one; null when
+   * the sheet does not track dates (no DATA ENTREGA column, or never used).
+   */
+  deliveryDates: string[] | null;
+  /** Producers with the most pending properties (top 5, most first). */
+  pendingProducers: ProducerSummary[];
 
   filter: SheetFilter;
   /** True while results still reflect an older keyword than the one typed. */
@@ -119,7 +129,7 @@ export interface SheetContextValue {
   /** The producer the search is pinned to (see focusProducer), if any. */
   focusedProducer: ProducerSummary | null;
   /** Filters the list down to every property of this row's producer. */
-  focusProducer: (row: SheetRowData) => void;
+  focusProducer: (row: Pick<SheetRowData, 'cpf'>) => void;
 
   selectedRanges: ReadonlySet<string>;
   selectedRows: SheetRowData[];
@@ -141,6 +151,16 @@ export interface SheetContextValue {
    * stay open with the user's text intact.
    */
   updateObservations: (row: SheetRowData, observations: string) => Promise<void>;
+  /**
+   * Deletes the record's row, then offers "Desfazer" (adds it back at the end
+   * of the sheet). Rejects on failure so the confirmation can show why.
+   */
+  deleteRecord: (row: SheetRowData) => Promise<void>;
+  /**
+   * Corrects CPF/CNPJ, name, CIB and property, then offers "Desfazer".
+   * Rejects on failure so the form can stay open with the error.
+   */
+  editRecord: (row: SheetRowData, fields: RecordFieldsInput) => Promise<void>;
   refetch: () => void;
 }
 
@@ -292,7 +312,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [producers, deferredKeyword]
   );
 
-  const focusProducer = useCallback((row: SheetRowData) => {
+  const focusProducer = useCallback((row: Pick<SheetRowData, 'cpf'>) => {
     historyMode.current = 'push';
     setKeyword(formatDocument(row.cpf));
     setStatus('all');
@@ -327,11 +347,26 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [duplicateGroups]
   );
 
-  const deliveryPace = useMemo(() => {
+  const deliveryDates = useMemo(() => {
     if (!tracksDeliveryDates) return null;
-    const dates = data.filter((row) => row.hasDone).map((row) => row.deliveredAt);
-    return computeDeliveryPace(dates, stats.pending);
-  }, [tracksDeliveryDates, data, stats.pending]);
+    const dates: string[] = [];
+    for (const row of data) if (row.hasDone && row.deliveredAt) dates.push(row.deliveredAt);
+    return dates;
+  }, [tracksDeliveryDates, data]);
+
+  const deliveryPace = useMemo(
+    () => (deliveryDates ? computeDeliveryPace(deliveryDates, stats.pending) : null),
+    [deliveryDates, stats.pending]
+  );
+
+  const pendingProducers = useMemo(
+    () =>
+      [...producers.values()]
+        .filter((producer) => producer.total > producer.done)
+        .sort((a, b) => b.total - b.done - (a.total - a.done) || a.name.localeCompare(b.name))
+        .slice(0, 5),
+    [producers]
+  );
 
   const filteredValues = useMemo(() => {
     const needle = normaliseText(deferredKeyword);
@@ -663,6 +698,93 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
 
   const hasActiveFilter = keyword !== '' || status !== 'all';
 
+  const deleteRecord = useCallback(
+    async (row: SheetRowData) => {
+      markPending(row.cellRange, true);
+      try {
+        await removeRecord(row);
+      } catch (deleteError) {
+        // A 409 means the sheet moved: show fresh rows behind the dialog.
+        void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+        throw deleteError;
+      } finally {
+        markPending(row.cellRange, false);
+      }
+
+      // Rows below moved up one: a selection kept by position would now
+      // point at other records.
+      clearSelection();
+      await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+
+      showUndoToast(`${row.name || 'Registro'} excluído.`, async () => {
+        try {
+          const restored = await addRecord({
+            cpf: row.cpf,
+            name: row.name,
+            cib: row.cib ?? '',
+            imovelRural: row.imovelRural ?? '',
+            observations: row.observations ?? '',
+            hasDone: row.hasDone,
+          });
+          await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: ['history'] });
+          toast.info(
+            `Registro restaurado no fim da planilha (linha ${restored.cellRange.replace(/^[A-Z]+/, '')}).`
+          );
+        } catch (restoreError) {
+          toast.error(
+            restoreError instanceof Error
+              ? `Não foi possível restaurar: ${restoreError.message}`
+              : 'Não foi possível restaurar o registro.'
+          );
+        }
+      });
+    },
+    [clearSelection, markPending, queryClient]
+  );
+
+  const editRecord = useCallback(
+    async (row: SheetRowData, fields: RecordFieldsInput) => {
+      markPending(row.cellRange, true);
+      let result: Awaited<ReturnType<typeof editRecordFields>>;
+      try {
+        result = await editRecordFields(row, fields);
+      } catch (editError) {
+        void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+        throw editError;
+      } finally {
+        markPending(row.cellRange, false);
+      }
+      if (!result.changed) return;
+
+      await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+
+      const previous: RecordFieldsInput = {
+        cpf: row.cpf,
+        name: row.name,
+        cib: row.cib ?? '',
+        imovelRural: row.imovelRural ?? '',
+      };
+      showUndoToast(`${fields.name || 'Registro'} atualizado.`, async () => {
+        try {
+          await editRecordFields({ cellRange: result.cellRange, rowKey: result.rowKey }, previous);
+          await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: ['history'] });
+          toast.info('Alteração desfeita.');
+        } catch (undoError) {
+          toast.error(
+            undoError instanceof Error
+              ? `Não foi possível desfazer: ${undoError.message}`
+              : 'Não foi possível desfazer.'
+          );
+        }
+      });
+    },
+    [markPending, queryClient]
+  );
+
   // ── Context Value & Provider ────────────────────────────────────────────
   const value = useMemo<SheetContextValue>(
     () => ({
@@ -679,6 +801,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       stats,
       deliveryPace,
       duplicateGroups,
+      deliveryDates,
+      pendingProducers,
       filter,
       setStatusFilter,
       setPageSize: changePageSize,
@@ -704,6 +828,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       updateAllToNoDeliveryStatus,
       updateSelectedStatus,
       updateObservations,
+      deleteRecord,
+      editRecord,
       refetch,
     }),
     [
@@ -721,6 +847,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       stats,
       deliveryPace,
       duplicateGroups,
+      deliveryDates,
+      pendingProducers,
       filter,
       setStatusFilter,
       changePageSize,
@@ -746,6 +874,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       updateAllToNoDeliveryStatus,
       updateSelectedStatus,
       updateObservations,
+      deleteRecord,
+      editRecord,
       refetch,
     ]
   );

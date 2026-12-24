@@ -8,6 +8,8 @@ import {
   MdChevronRight,
   MdClose,
   MdDashboard,
+  MdArchive,
+  MdGroup,
   MdHistory,
   MdKeyboardCommandKey,
   MdPerson,
@@ -64,8 +66,15 @@ export default function Sidebar() {
       items: [
         {
           href: '/home',
-          label: 'Dashboard',
+          label: 'Visão geral',
           icon: MdDashboard,
+          disabled: !isAdmin,
+          disabledReason: 'Disponível apenas para administradores',
+        },
+        {
+          href: '/registros',
+          label: 'Registros',
+          icon: MdTableChart,
           disabled: !isAdmin,
           disabledReason: 'Disponível apenas para administradores',
         },
@@ -73,6 +82,25 @@ export default function Sidebar() {
           href: '/history',
           label: 'Histórico',
           icon: MdHistory,
+          disabled: !isAdmin,
+          disabledReason: 'Disponível apenas para administradores',
+        },
+      ],
+    },
+    {
+      title: 'Administração',
+      items: [
+        {
+          href: '/users',
+          label: 'Usuários',
+          icon: MdGroup,
+          disabled: !isAdmin,
+          disabledReason: 'Disponível apenas para administradores',
+        },
+        {
+          href: '/arquivo',
+          label: 'Temporadas e cópias',
+          icon: MdArchive,
           disabled: !isAdmin,
           disabledReason: 'Disponível apenas para administradores',
         },
@@ -126,7 +154,7 @@ export default function Sidebar() {
         animate={{ width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
         transition={springPanel}
         style={{ width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
-        className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-white/5 bg-gradient-to-b from-rail-900 to-rail-800 lg:flex">
+        className="theme-static sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-white/5 bg-gradient-to-b from-rail-900 to-rail-800 lg:flex">
         {brand}
 
         <SidebarNav groups={groups} collapsed={collapsed} instanceId="rail" />
@@ -167,7 +195,7 @@ export default function Sidebar() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
 
             <m.aside
@@ -187,7 +215,7 @@ export default function Sidebar() {
               onDragEnd={(_, info) => {
                 if (info.offset.x < -70 || info.velocity.x < -450) setMobileOpen(false);
               }}
-              className="relative flex w-[17rem] flex-col bg-gradient-to-b from-rail-900 to-rail-800 shadow-overlay">
+              className="theme-static relative flex w-[17rem] flex-col bg-gradient-to-b from-rail-900 to-rail-800 shadow-overlay">
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}

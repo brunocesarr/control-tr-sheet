@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  bucketAxisLabel,
+  bucketDeliveries,
+  bucketLongLabel,
   computeDeadlineStatus,
   computeDeliveryPace,
   formatIsoDate,
   isoToSheetSerial,
   parseSheetDate,
+  recentDeliveries,
   todayIso,
 } from '@/helpers/delivery-pace';
 
@@ -124,5 +128,61 @@ describe('computeDeadlineStatus', () => {
 
   it('is done when nothing is pending, even past the deadline', () => {
     expect(computeDeadlineStatus('2026-12-01', 0, null, today).level).toBe('done');
+  });
+});
+
+describe('bucketDeliveries', () => {
+  const today = '2026-12-23'; // a Wednesday
+
+  it('groups by Monday-start weeks, oldest first, ending with the current week', () => {
+    const buckets = bucketDeliveries(
+      ['2026-12-21', '2026-12-23', '2026-12-20', '2026-12-14', '2026-11-01'],
+      'week',
+      3,
+      today
+    );
+    expect(
+      buckets.map((bucket) => [bucket.start, bucket.end, bucket.count, bucket.current])
+    ).toEqual([
+      ['2026-12-07', '2026-12-13', 0, false],
+      ['2026-12-14', '2026-12-20', 2, false],
+      ['2026-12-21', '2026-12-27', 2, true],
+    ]);
+  });
+
+  it('groups by calendar month across a year boundary', () => {
+    const buckets = bucketDeliveries(
+      ['2026-01-31', '2025-12-01', '2026-02-01'],
+      'month',
+      3,
+      '2026-02-10'
+    );
+    expect(buckets.map((bucket) => [bucket.start, bucket.end, bucket.count])).toEqual([
+      ['2025-12-01', '2025-12-31', 1],
+      ['2026-01-01', '2026-01-31', 1],
+      ['2026-02-01', '2026-02-28', 1],
+    ]);
+  });
+
+  it('counts single days and ignores dates in the future', () => {
+    const buckets = bucketDeliveries(['2026-12-23', '2026-12-22', '2026-12-24'], 'day', 2, today);
+    expect(buckets.map((bucket) => bucket.count)).toEqual([1, 1]);
+  });
+
+  it('labels buckets for the axis and the tooltip', () => {
+    const [week] = bucketDeliveries([], 'week', 1, today);
+    const [month] = bucketDeliveries([], 'month', 1, today);
+    expect(bucketAxisLabel(week!, 'week')).toBe('21/12');
+    expect(bucketLongLabel(week!, 'week')).toBe('Semana de 21/12 a 27/12');
+    expect(bucketAxisLabel(month!, 'month')).toBe('dez');
+    expect(bucketLongLabel(month!, 'month')).toBe('Dezembro de 2026');
+  });
+});
+
+describe('recentDeliveries', () => {
+  it('counts today and the current week (Monday to today)', () => {
+    expect(
+      recentDeliveries(['2026-12-23', '2026-12-23', '2026-12-21', '2026-12-20'], '2026-12-23')
+    ).toEqual({ today: 2, week: 3 });
   });
 });

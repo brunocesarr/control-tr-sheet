@@ -25,5 +25,11 @@ onlyBuiltDependencies:
 # banner in postinstall. Listing it here silences pnpm's "Ignored build
 # scripts" warning, which the CI step "Assert native binaries were built"
 # rightly treats as a failure for anything left undecided.
+#
+# @firebase/util's postinstall reads FIREBASE_WEBAPP_CONFIG for Firebase App
+# Hosting auto-init (not used: the config comes from NEXT_PUBLIC_FIREBASE_*),
+# and protobufjs's only prints a version-scheme warning.
 ignoredBuiltDependencies:
+  - '@firebase/util'
   - core-js
+  - protobufjs

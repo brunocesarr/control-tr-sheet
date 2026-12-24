@@ -23,11 +23,11 @@ const HIGHLIGHTS = [
  */
 export default function AuthShell({ eyebrow, title, subtitle, children, footer }: AuthShellProps) {
   return (
-    <div className="flex min-h-dvh bg-white">
+    <div className="flex min-h-dvh bg-surface">
       {/* ── Form panel ──────────────────────────────────────────────────── */}
       <div className="flex w-full flex-col lg:w-1/2">
         {/* Compact brand strip, mobile only */}
-        <div className="flex items-center gap-2 bg-slate-900 px-6 py-4 lg:hidden">
+        <div className="theme-static flex items-center gap-2 bg-slate-900 px-6 py-4 lg:hidden">
           <span className="grid size-8 place-items-center rounded bg-emerald-500 text-sm font-bold text-slate-900">
             IT
           </span>
@@ -37,7 +37,7 @@ export default function AuthShell({ eyebrow, title, subtitle, children, footer }
         <div className="flex flex-1 items-center justify-center px-6 py-10 sm:px-10">
           <div className="w-full max-w-sm">
             <Link href="/login" className="mb-8 hidden items-center gap-2 lg:inline-flex">
-              <span className="grid size-9 place-items-center rounded-md bg-slate-900 text-sm font-bold text-emerald-400">
+              <span className="theme-static grid size-9 place-items-center rounded-md bg-slate-900 text-sm font-bold text-emerald-400 ring-1 ring-white/10">
                 IT
               </span>
               <span className="text-sm font-semibold text-slate-900">Controle de ITR&apos;s</span>
@@ -63,7 +63,7 @@ export default function AuthShell({ eyebrow, title, subtitle, children, footer }
       </div>
 
       {/* ── Brand panel ─────────────────────────────────────────────────── */}
-      <aside className="relative hidden w-1/2 overflow-hidden bg-slate-900 lg:block">
+      <aside className="theme-static relative hidden w-1/2 overflow-hidden bg-slate-900 lg:block">
         {/*
           Decorative: 40% opacity under a dark gradient, desktop only.
           - Source is 1600px / ~260 KB (was 6727px / 8.6 MB, which also made

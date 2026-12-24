@@ -6,6 +6,8 @@ import type { ReactNode } from 'react';
 import { listItem } from '@/configs/motion';
 
 interface SettingsCardProps {
+  /** Heading id; the section is labelled by it. */
+  id: string;
   title: string;
   description?: string;
   icon?: React.ElementType;
@@ -20,6 +22,7 @@ interface SettingsCardProps {
  * these cards in automatically without prop drilling delays.
  */
 export default function SettingsCard({
+  id,
   title,
   description,
   icon: Icon,
@@ -31,13 +34,15 @@ export default function SettingsCard({
 
   return (
     <m.section
+      aria-labelledby={id}
       variants={listItem}
       className={`overflow-hidden rounded-2xl border shadow-card ${
-        isDanger ? 'border-red-200 bg-red-50/50' : 'border-slate-200 bg-white'
+        isDanger ? 'border-red-200 bg-red-50/50' : 'border-slate-200 bg-surface'
       }`}>
       <header className="flex items-start gap-3 px-5 pt-5">
         {Icon && (
           <span
+            aria-hidden
             className={`grid size-9 shrink-0 place-items-center rounded-xl ${
               isDanger ? 'bg-red-100 text-red-600' : 'bg-slate-100 text-slate-600'
             }`}>
@@ -45,7 +50,9 @@ export default function SettingsCard({
           </span>
         )}
         <div className="min-w-0">
-          <h2 className={`text-base font-semibold ${isDanger ? 'text-red-800' : 'text-slate-900'}`}>
+          <h2
+            id={id}
+            className={`text-base font-semibold ${isDanger ? 'text-red-800' : 'text-slate-900'}`}>
             {title}
           </h2>
           {description && (

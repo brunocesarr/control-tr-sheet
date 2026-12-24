@@ -120,7 +120,7 @@ export default function Modal({
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="absolute inset-0 bg-slate-950/50"
+            className="absolute inset-0 bg-black/50"
           />
 
           <m.div
@@ -141,7 +141,7 @@ export default function Modal({
             onDragEnd={(_, info) => {
               if (info.offset.y > 90 || info.velocity.y > 500) requestClose();
             }}
-            className={`relative flex max-h-[92vh] scrollbar-slim w-full flex-col overflow-y-auto rounded-t-2xl bg-white shadow-overlay outline-none sm:rounded-2xl ${SIZES[size]}`}>
+            className={`relative flex max-h-[92vh] scrollbar-slim w-full flex-col overflow-y-auto rounded-t-2xl bg-surface shadow-overlay outline-none sm:rounded-2xl ${SIZES[size]}`}>
             {/* Grab handle doubles as the drag affordance on phones. */}
             <span
               aria-hidden

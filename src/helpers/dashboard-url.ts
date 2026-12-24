@@ -4,9 +4,10 @@ import type { StatusFilter } from '@/contexts/useSheetContext';
  * The dashboard's filter in the address bar: shareable ("send me the pending
  * list"), bookmarkable, and the browser's back button steps through it.
  *
- *   /home?busca=862.103.006-34&status=pendentes&pagina=2
+ *   /registros?busca=862.103.006-34&status=pendentes&pagina=2
  *
- * Defaults are omitted, so the plain dashboard stays at /home.
+ * Defaults are omitted, so the plain list stays at /registros. Old /home
+ * links with these params are redirected there by proxy.ts.
  */
 export interface DashboardQuery {
   keyword: string;

@@ -39,7 +39,7 @@ export default function ProducerBanner() {
           exit="exit"
           className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:flex-row sm:items-center sm:gap-5">
           <div className="flex min-w-0 flex-1 items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-card">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface text-emerald-700 shadow-card">
               <MdHomeWork aria-hidden className="text-xl" />
             </span>
             <div className="min-w-0 flex-1">
@@ -55,7 +55,7 @@ export default function ProducerBanner() {
               <div
                 role="img"
                 aria-label={`${percent}% entregue`}
-                className="mt-2 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white">
+                className="mt-2 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-surface">
                 <div
                   className="h-full rounded-full bg-emerald-500"
                   style={{ width: `${percent}%` }}
@@ -68,7 +68,7 @@ export default function ProducerBanner() {
             <button
               type="button"
               onClick={resetFilter}
-              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 focus-ring transition-colors hover:bg-slate-50 sm:h-10">
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-surface px-3.5 text-sm font-medium text-slate-700 focus-ring transition-colors hover:bg-slate-50 sm:h-10">
               <MdArrowBack aria-hidden /> Voltar
             </button>
             <button

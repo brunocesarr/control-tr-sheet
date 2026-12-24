@@ -2,155 +2,213 @@
 
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useId, useMemo, useState, type FormEvent } from 'react';
 import {
-  MdAlternateEmail,
-  MdBadge,
+  MdErrorOutline,
   MdLockOutline,
+  MdPalette,
   MdPersonOutline,
   MdVisibility,
   MdVisibilityOff,
-  MdWarningAmber,
 } from 'react-icons/md';
 import { toast } from 'react-toastify';
 
 import Container from '@/components/Container';
-import { AlertModal, ConfirmModal, NewEmailModal } from '@/components/CustomModals';
+import { AlertModal, ConfirmModal } from '@/components/CustomModals';
 import Loader from '@/components/Loader';
 import Navbar from '@/components/Navbar';
+import AppearanceSettings from '@/components/profile/AppearanceSettings';
 import PasswordStrength from '@/components/profile/PasswordStrength';
-import ProfileHeader from '@/components/profile/ProfileHeader';
+import ProfileSummary from '@/components/profile/ProfileSummary';
 import SettingsCard from '@/components/profile/SettingsCard';
-import Tabs, { type TabDefinition } from '@/components/ui/Tabs';
 import { listContainer } from '@/configs/motion';
 import { AuthContext } from '@/contexts/useAuthContext';
 import { describePasswordRules, validateName, validatePassword } from '@/helpers/validators';
-
-type TabId = 'account' | 'security' | 'danger';
-
-const TABS: TabDefinition<TabId>[] = [
-  { id: 'account', label: 'Conta', icon: MdBadge },
-  { id: 'security', label: 'Segurança', icon: MdLockOutline },
-  // tone drives a red pill instead of the neutral slate one.
-  { id: 'danger', label: 'Zona de risco', icon: MdWarningAmber, tone: 'danger', alert: true },
-];
 
 /** Narrows unknown catch values into a user-facing string. */
 function resolveErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-// ── Colour tokens ───────────────────────────────────────────────────────────
 // Split into base / idle / error so the invalid branch swaps only the colour
 // half and can never drop a layout class by accident.
 const FIELD_BASE =
-  'w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400';
+  'w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400';
 const FIELD_IDLE =
   'border-slate-300 hover:border-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20';
 const FIELD_ERROR =
   'border-red-400 hover:border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20';
-
 const fieldClass = (isValid: boolean) => `${FIELD_BASE} ${isValid ? FIELD_IDLE : FIELD_ERROR}`;
+
+const LABEL = 'mb-1.5 block text-xs font-semibold text-slate-700';
 
 /**
  * Explicit disabled colours instead of `disabled:opacity-50`. A 50%-opacity
  * emerald still reads as a live primary button; slate-200/slate-400 reads inert.
  */
 const PRIMARY =
-  'inline-flex shrink-0 items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200';
+  'inline-flex shrink-0 items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white focus-ring transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200';
 
-const READONLY_VALUE =
-  'flex flex-1 items-center gap-2 truncate rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-600';
+const SECONDARY =
+  'inline-flex shrink-0 items-center justify-center rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-900';
 
-const EYE_BUTTON =
-  'absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900';
+/** Inline, announced error under a form (replaces the old alert modal). */
+function FormError({ message }: { message: string | null }) {
+  return (
+    <AnimatePresence initial={false}>
+      {message && (
+        <m.p
+          role="alert"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          exit={{ opacity: 0, height: 0 }}
+          className="flex items-start gap-2 overflow-hidden rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <MdErrorOutline aria-hidden className="mt-0.5 shrink-0" />
+          {message}
+        </m.p>
+      )}
+    </AnimatePresence>
+  );
+}
 
+interface SecretInputProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: 'current-password' | 'new-password';
+  invalid?: boolean;
+  describedBy?: string;
+}
+
+function SecretInput({
+  id,
+  label,
+  value,
+  onChange,
+  autoComplete,
+  invalid = false,
+  describedBy,
+}: SecretInputProps) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
+          className={`${fieldClass(!invalid)} pr-11`}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={visible ? `Ocultar ${label.toLowerCase()}` : `Mostrar ${label.toLowerCase()}`}
+          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">
+          {visible ? <MdVisibilityOff aria-hidden /> : <MdVisibility aria-hidden />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The signed-in person's own settings: name, password and theme, next to a
+ * summary card (identity, role, session, sign-out). One page, no tabs: there
+ * are only three short sections, and tabs hid the password form.
+ */
 export default function ProfilePage() {
-  const {
-    isLoading,
-    loggedInUser,
-    isAdmin,
-    logout,
-    updateName,
-    updateEmail,
-    updatePassword,
-    deactivateAccount,
-  } = useContext(AuthContext);
+  const { isLoading, loggedInUser, isAdmin, logout, updateName, updatePassword } =
+    useContext(AuthContext);
+  const nameId = useId();
 
-  const [tab, setTab] = useState<TabId>('account');
+  // Name: the draft starts as the current name (null = untouched).
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
 
-  // ── Form state ────────────────────────────────────────────────────────────
-  const [newName, setNewName] = useState('');
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [showOldPassword, setShowOldPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordFormKey, setPasswordFormKey] = useState(0);
 
-  // ── Modal + submission state ──────────────────────────────────────────────
-  const [openAlertModal, setOpenAlertModal] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [openEmailModal, setOpenEmailModal] = useState(false);
-  const [openLogoutModal, setOpenLogoutModal] = useState(false);
-  const [openDeactivateModal, setOpenDeactivateModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<'name' | 'password' | null>(null);
+  const [openLogoutModal, setOpenLogoutModal] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
 
   const passwordRules = useMemo(() => describePasswordRules(newPassword), [newPassword]);
-  const isNameValid = newName.trim().length === 0 || validateName(newName);
+
+  if (isLoading) return <Loader label="Carregando perfil…" />;
+  if (!loggedInUser) return <Loader label="Redirecionando…" />;
+
+  const currentName = loggedInUser.name ?? '';
+  const name = nameDraft ?? currentName;
+  const isNameValid = name.trim().length === 0 || validateName(name);
+  const nameChanged = name.trim() !== currentName;
+
   const isNewPasswordValid = newPassword.length === 0 || validatePassword(newPassword);
-  const isNameUnchanged = newName.trim() === (loggedInUser?.name ?? '');
-
-  const showError = (error: unknown, fallback: string) => {
-    setErrorMessage(resolveErrorMessage(error, fallback));
-    setOpenAlertModal(true);
-  };
-
-  const fail = (message: string) => {
-    setErrorMessage(message);
-    setOpenAlertModal(true);
-  };
+  const confirmMismatch = confirmPassword.length > 0 && confirmPassword !== newPassword;
+  const canSavePassword =
+    pendingAction === null &&
+    oldPassword.length > 0 &&
+    validatePassword(newPassword) &&
+    confirmPassword === newPassword;
 
   // ── Handlers ──────────────────────────────────────────────────────────────
-  const handleNewName = async () => {
-    const trimmed = newName.trim();
-    if (!validateName(trimmed)) return fail('Insira um nome válido (2 a 60 letras).');
-    if (trimmed === loggedInUser?.name) return fail('O novo nome é igual ao atual.');
+  const handleName = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!validateName(trimmed)) return setNameError('Use de 2 a 60 letras.');
+    if (trimmed === currentName) return setNameError('O novo nome é igual ao atual.');
 
+    setNameError(null);
     setPendingAction('name');
     try {
       await updateName(trimmed);
-      toast.success('Alteração realizada com sucesso.');
-      setNewName('');
+      toast.success('Nome atualizado.');
+      setNameDraft(null);
     } catch (error) {
-      showError(error, 'Não foi possível alterar o nome.');
+      setNameError(resolveErrorMessage(error, 'Não foi possível alterar o nome.'));
     } finally {
       setPendingAction(null);
     }
   };
 
-  const handleNewEmail = async (email: string, password: string) => {
-    try {
-      await updateEmail(email, password);
-      toast.success('E-mail alterado com sucesso.');
-    } catch (error) {
-      showError(error, 'Não foi possível alterar o e-mail. Verifique a senha informada.');
-    }
+  const resetPasswordForm = () => {
+    setOldPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordError(null);
+    // Remounts the fields so their show/hide toggles go back to hidden.
+    setPasswordFormKey((key) => key + 1);
   };
 
-  const handleNewPassword = async () => {
-    if (!oldPassword) return fail('Informe sua senha atual.');
-    if (!validatePassword(newPassword)) return fail('A nova senha não atende aos requisitos.');
-    if (newPassword === oldPassword) return fail('A nova senha deve ser diferente da atual.');
+  const handlePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!oldPassword) return setPasswordError('Informe sua senha atual.');
+    if (!validatePassword(newPassword)) {
+      return setPasswordError('A nova senha não atende aos requisitos.');
+    }
+    if (newPassword !== confirmPassword) return setPasswordError('As senhas novas não conferem.');
+    if (newPassword === oldPassword) {
+      return setPasswordError('A nova senha deve ser diferente da atual.');
+    }
 
+    setPasswordError(null);
     setPendingAction('password');
     try {
       await updatePassword(newPassword, oldPassword);
-      toast.success('Senha alterada com sucesso.');
-      setOldPassword('');
-      setNewPassword('');
-      setShowOldPassword(false);
-      setShowNewPassword(false);
+      toast.success('Senha alterada.');
+      resetPasswordForm();
     } catch (error) {
-      showError(error, 'Não foi possível alterar a senha.');
+      setPasswordError(resolveErrorMessage(error, 'Não foi possível alterar a senha.'));
     } finally {
       setPendingAction(null);
     }
@@ -161,283 +219,187 @@ export default function ProfilePage() {
       await logout();
       setOpenLogoutModal(false);
     } catch (error) {
-      showError(error, 'Não foi possível sair da conta.');
-    }
-  };
-
-  const handleDeactivate = async () => {
-    try {
-      await deactivateAccount();
-    } catch (error) {
-      showError(error, 'Não foi possível desativar a conta.');
+      setOpenLogoutModal(false);
+      setLogoutError(resolveErrorMessage(error, 'Não foi possível sair da conta.'));
     }
   };
 
   // ── Render ────────────────────────────────────────────────────────────────
-  if (isLoading) return <Loader label="Carregando perfil…" />;
-  if (!loggedInUser) return <Loader label="Redirecionando…" />;
-
   return (
     <main className="flex min-h-full flex-col bg-slate-50">
-      <Navbar eyebrow="Configurações">Meu perfil</Navbar>
+      <Navbar eyebrow="Conta">Meu perfil</Navbar>
 
-      <Container className="flex flex-col gap-5 py-6">
-        <ProfileHeader
+      <Container className="grid items-start gap-5 py-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
+        <ProfileSummary
           user={loggedInUser}
           isAdmin={isAdmin}
           onLogout={() => setOpenLogoutModal(true)}
         />
 
-        <Tabs scope="profile" tabs={TABS} active={tab} onChange={setTab} />
-
-        <AnimatePresence mode="wait">
-          <m.div
-            key={tab}
-            id={`profile-panel-${tab}`}
-            role="tabpanel"
-            aria-labelledby={`profile-tab-${tab}`}
-            variants={listContainer}
-            initial="hidden"
-            animate="visible"
-            exit={{ opacity: 0, y: -8, transition: { duration: 0.15 } }}
-            className="flex flex-col gap-5">
-            {/* ── Conta ─────────────────────────────────────────────────── */}
-            {tab === 'account' && (
-              <>
-                <SettingsCard
-                  title="Nome de exibição"
-                  description="Este é o nome exibido no menu lateral e nos registros de auditoria."
-                  icon={MdPersonOutline}>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                    <div className="flex-1">
-                      <label
-                        htmlFor="new-name"
-                        className="mb-1.5 block text-xs font-semibold text-slate-700">
-                        Novo nome
-                      </label>
-                      {/*
-                        The placeholder used to be the CURRENT name, so an empty
-                        field looked like a saved value and the greyed-out button
-                        looked broken. It is now a neutral hint, with the current
-                        value shown separately below.
-                      */}
-                      <input
-                        id="new-name"
-                        type="text"
-                        autoComplete="name"
-                        value={newName}
-                        onChange={(event) => setNewName(event.target.value)}
-                        placeholder="Digite o novo nome"
-                        aria-invalid={!isNameValid}
-                        aria-describedby="new-name-hint"
-                        className={fieldClass(isNameValid)}
-                      />
-
-                      <AnimatePresence mode="wait" initial={false}>
-                        {!isNameValid ? (
-                          <m.p
-                            key="error"
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            className="mt-1.5 overflow-hidden text-xs font-medium text-red-600">
-                            Use de 2 a 60 letras. Acentos, apóstrofos e hífens são permitidos.
-                          </m.p>
-                        ) : (
-                          <m.p
-                            key="hint"
-                            id="new-name-hint"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            className="mt-1.5 text-xs text-slate-500">
-                            Atual:{' '}
-                            <span className="font-medium text-slate-700">
-                              {loggedInUser.name || '—'}
-                            </span>
-                          </m.p>
-                        )}
-                      </AnimatePresence>
-                    </div>
-
-                    <m.button
+        <m.div
+          variants={listContainer}
+          initial="hidden"
+          animate="visible"
+          className="flex min-w-0 flex-col gap-5">
+          {/* ── Dados pessoais ───────────────────────────────────────────── */}
+          <form onSubmit={handleName} noValidate>
+            <SettingsCard
+              id="profile-personal"
+              title="Dados pessoais"
+              description="O nome aparece no menu lateral e no histórico de alterações."
+              icon={MdPersonOutline}
+              footer={
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {nameChanged && (
+                    <button
                       type="button"
-                      onClick={handleNewName}
-                      disabled={
-                        pendingAction !== null || !newName.trim() || !isNameValid || isNameUnchanged
-                      }
-                      whileTap={{ scale: 0.97 }}
-                      className={`${PRIMARY} sm:mt-6`}>
-                      {pendingAction === 'name' ? 'Salvando…' : 'Salvar nome'}
-                    </m.button>
-                  </div>
-                </SettingsCard>
-
-                <SettingsCard
-                  title="Endereço de e-mail"
-                  description="Por segurança, sua senha atual é solicitada ao alterar o e-mail."
-                  icon={MdAlternateEmail}>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    {/* Dashed border + lock icon: this is a value, not a field. */}
-                    <span className={READONLY_VALUE}>
-                      <MdLockOutline aria-hidden className="shrink-0 text-base text-slate-400" />
-                      <span className="truncate">{loggedInUser.email}</span>
-                      <span className="ml-auto shrink-0 rounded-md bg-slate-200 px-1.5 py-0.5 font-sans text-[10px] font-bold tracking-wide text-slate-600 uppercase">
-                        Atual
-                      </span>
-                    </span>
-
-                    <m.button
-                      type="button"
-                      onClick={() => setOpenEmailModal(true)}
-                      disabled={pendingAction !== null}
-                      whileTap={{ scale: 0.97 }}
-                      className={PRIMARY}>
-                      Alterar e-mail
-                    </m.button>
-                  </div>
-                </SettingsCard>
-              </>
-            )}
-
-            {/* ── Segurança ─────────────────────────────────────────────── */}
-            {tab === 'security' && (
-              <SettingsCard
-                title="Senha"
-                description="Escolha uma senha forte que você não utilize em outros serviços."
-                icon={MdLockOutline}
-                footer={
-                  <m.button
-                    type="button"
-                    onClick={handleNewPassword}
+                      onClick={() => {
+                        setNameDraft(null);
+                        setNameError(null);
+                      }}
+                      className={SECONDARY}>
+                      Desfazer
+                    </button>
+                  )}
+                  <button
+                    type="submit"
                     disabled={
-                      pendingAction !== null || !oldPassword || !validatePassword(newPassword)
+                      pendingAction !== null || !name.trim() || !isNameValid || !nameChanged
                     }
-                    whileTap={{ scale: 0.97 }}
                     className={PRIMARY}>
-                    {pendingAction === 'password' ? 'Salvando…' : 'Alterar senha'}
-                  </m.button>
-                }>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="old-password"
-                      className="mb-1.5 block text-xs font-semibold text-slate-700">
-                      Senha atual
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="old-password"
-                        type={showOldPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={oldPassword}
-                        onChange={(event) => setOldPassword(event.target.value)}
-                        placeholder="••••••••"
-                        className={`${fieldClass(true)} pr-11`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowOldPassword((current) => !current)}
-                        aria-label={showOldPassword ? 'Ocultar senha atual' : 'Mostrar senha atual'}
-                        className={EYE_BUTTON}>
-                        {showOldPassword ? (
-                          <MdVisibilityOff aria-hidden />
-                        ) : (
-                          <MdVisibility aria-hidden />
-                        )}
-                      </button>
-                    </div>
-                  </div>
+                    {pendingAction === 'name' ? 'Salvando…' : 'Salvar nome'}
+                  </button>
+                </div>
+              }>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor={nameId} className={LABEL}>
+                    Nome
+                  </label>
+                  <input
+                    id={nameId}
+                    type="text"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(event) => setNameDraft(event.target.value)}
+                    aria-invalid={!isNameValid}
+                    aria-describedby={`${nameId}-hint`}
+                    className={fieldClass(isNameValid)}
+                  />
+                  <p
+                    id={`${nameId}-hint`}
+                    className={`mt-1.5 text-xs ${isNameValid ? 'text-slate-500' : 'font-medium text-red-600'}`}>
+                    {isNameValid
+                      ? '2 a 60 letras. Acentos, apóstrofos e hífens são permitidos.'
+                      : 'Use de 2 a 60 letras. Acentos, apóstrofos e hífens são permitidos.'}
+                  </p>
+                </div>
 
+                <div>
+                  <span className={LABEL} id="profile-email-label">
+                    E-mail
+                  </span>
+                  <p
+                    aria-labelledby="profile-email-label"
+                    className="flex items-center gap-2 truncate rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600">
+                    <MdLockOutline aria-hidden className="shrink-0 text-base text-slate-400" />
+                    <span className="truncate">{loggedInUser.email}</span>
+                  </p>
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    É com ele que você entra. Para trocar, fale com o administrador.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-4 empty:hidden">
+                <FormError message={nameError} />
+              </div>
+            </SettingsCard>
+          </form>
+
+          {/* ── Senha ────────────────────────────────────────────────────── */}
+          <form onSubmit={handlePassword} noValidate>
+            <SettingsCard
+              id="profile-password"
+              title="Senha"
+              description="Use uma senha forte, que você não usa em outros serviços. Esqueceu a atual? Fale com o administrador."
+              icon={MdLockOutline}
+              footer={
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {(oldPassword || newPassword || confirmPassword) && (
+                    <button type="button" onClick={resetPasswordForm} className={SECONDARY}>
+                      Limpar
+                    </button>
+                  )}
+                  <button type="submit" disabled={!canSavePassword} className={PRIMARY}>
+                    {pendingAction === 'password' ? 'Salvando…' : 'Alterar senha'}
+                  </button>
+                </div>
+              }>
+              <div key={passwordFormKey} className="flex flex-col gap-4">
+                <div className="sm:max-w-[calc(50%-0.5rem)]">
+                  <SecretInput
+                    id="old-password"
+                    label="Senha atual"
+                    value={oldPassword}
+                    onChange={setOldPassword}
+                    autoComplete="current-password"
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <SecretInput
+                    id="new-password"
+                    label="Nova senha"
+                    value={newPassword}
+                    onChange={setNewPassword}
+                    autoComplete="new-password"
+                    invalid={!isNewPasswordValid}
+                  />
                   <div>
-                    <label
-                      htmlFor="new-password"
-                      className="mb-1.5 block text-xs font-semibold text-slate-700">
-                      Nova senha
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="new-password"
-                        type={showNewPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        value={newPassword}
-                        onChange={(event) => setNewPassword(event.target.value)}
-                        placeholder="••••••••"
-                        aria-invalid={!isNewPasswordValid}
-                        className={`${fieldClass(isNewPasswordValid)} pr-11`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPassword((current) => !current)}
-                        aria-label={showNewPassword ? 'Ocultar nova senha' : 'Mostrar nova senha'}
-                        className={EYE_BUTTON}>
-                        {showNewPassword ? (
-                          <MdVisibilityOff aria-hidden />
-                        ) : (
-                          <MdVisibility aria-hidden />
-                        )}
-                      </button>
-                    </div>
+                    <SecretInput
+                      id="confirm-password"
+                      label="Confirmar nova senha"
+                      value={confirmPassword}
+                      onChange={setConfirmPassword}
+                      autoComplete="new-password"
+                      invalid={confirmMismatch}
+                      describedBy="confirm-password-hint"
+                    />
+                    <p
+                      id="confirm-password-hint"
+                      aria-live="polite"
+                      className="mt-1.5 min-h-4 text-xs font-medium text-red-600">
+                      {confirmMismatch ? 'As senhas não conferem.' : ''}
+                    </p>
                   </div>
                 </div>
 
-                <AnimatePresence>
+                <AnimatePresence initial={false}>
                   {newPassword.length > 0 && (
                     <m.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
                       className="overflow-hidden">
-                      <div className="pt-4">
-                        <PasswordStrength rules={passwordRules} />
-                      </div>
+                      <PasswordStrength rules={passwordRules} />
                     </m.div>
                   )}
                 </AnimatePresence>
-              </SettingsCard>
-            )}
 
-            {/* ── Zona de risco ─────────────────────────────────────────── */}
-            {tab === 'danger' && (
-              <SettingsCard
-                tone="danger"
-                title="Desativar conta"
-                description="Sua conta será bloqueada e você perderá o acesso imediatamente. Um administrador pode reativá-la posteriormente."
-                icon={MdWarningAmber}>
-                <ul className="flex flex-col gap-2 text-sm text-red-800">
-                  <li className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
-                    Você será desconectado de todos os dispositivos.
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
-                    Os dados da planilha permanecem intactos.
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
-                    Somente um administrador pode reverter esta ação.
-                  </li>
-                </ul>
+                <FormError message={passwordError} />
+              </div>
+            </SettingsCard>
+          </form>
 
-                <m.button
-                  type="button"
-                  onClick={() => setOpenDeactivateModal(true)}
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.97 }}
-                  className="mt-4 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-500">
-                  Desativar minha conta
-                </m.button>
-              </SettingsCard>
-            )}
-          </m.div>
-        </AnimatePresence>
+          {/* ── Aparência ────────────────────────────────────────────────── */}
+          <SettingsCard
+            id="profile-appearance"
+            title="Aparência"
+            description="Vale para este navegador. O botão no topo da página alterna entre claro e escuro."
+            icon={MdPalette}>
+            <AppearanceSettings />
+          </SettingsCard>
+        </m.div>
       </Container>
-
-      {/* ── Modals ───────────────────────────────────────────────────────── */}
-      <NewEmailModal
-        open={openEmailModal}
-        setOpen={setOpenEmailModal}
-        confirmAction={handleNewEmail}
-      />
 
       <ConfirmModal
         open={openLogoutModal}
@@ -450,17 +412,11 @@ export default function ProfilePage() {
         confirmAction={handleLogout}
       />
 
-      <ConfirmModal
-        open={openDeactivateModal}
-        setOpen={setOpenDeactivateModal}
-        title="Desativar conta"
-        message="Você perderá o acesso imediatamente e será desconectado. Deseja continuar?"
-        confirmLabel="Sim, desativar"
-        requireTyping="DESATIVAR"
-        confirmAction={handleDeactivate}
+      <AlertModal
+        open={logoutError.length > 0}
+        setOpen={(open) => !open && setLogoutError('')}
+        errorMessage={logoutError}
       />
-
-      <AlertModal open={openAlertModal} setOpen={setOpenAlertModal} errorMessage={errorMessage} />
     </main>
   );
 }

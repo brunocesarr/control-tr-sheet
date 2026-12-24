@@ -42,10 +42,19 @@ jobs:
       - name: Assert native binaries were built
         run: |
           set -e
-          node -e "require.resolve('@tailwindcss/oxide')" \
-            && echo "✅ @tailwindcss/oxide resolved"
-          pnpm exec esbuild --version > /dev/null \
-            && echo "✅ esbuild binary present"
+          # Both are indirect dependencies, which pnpm's strict node_modules
+          # hides from the project root: resolve them from the package that
+          # uses them, and load them so the native binary itself is checked.
+          node -e "
+            const from = (name, parent) => require.resolve(name, { paths: [parent] });
+            const oxide = require(from('@tailwindcss/oxide', require.resolve('@tailwindcss/postcss')));
+            if (typeof oxide.Scanner !== 'function') throw new Error('oxide binding missing');
+          " && echo "✅ @tailwindcss/oxide native binding loads"
+          node -e "
+            const from = (name, parent) => require.resolve(name, { paths: [parent] });
+            const vite = from('vite', require.resolve('vitest'));
+            require(from('esbuild', vite)).transformSync('let a = 1');
+          " && echo "✅ esbuild binary runs"
           if pnpm install --frozen-lockfile 2>&1 | grep -q "Ignored build scripts"; then
             echo "::error::Build scripts were ignored — check allowBuilds in pnpm-workspace.yaml"
             exit 1
@@ -109,7 +118,7 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       # Builds and serves the app itself (playwright.config.ts). The spreadsheet
-      # and Appwrite are faked in the browser; no secrets are needed.
+      # and Firebase Auth are faked in the browser; no secrets are needed.
       - name: Run end-to-end tests
         run: pnpm test:e2e
 

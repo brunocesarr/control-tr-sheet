@@ -12,6 +12,10 @@ import {
   MdSwapVert,
 } from 'react-icons/md';
 
+import { ConfirmModal } from '@/components/CustomModals';
+import RecordFormModal from '@/components/dashboard/RecordFormModal';
+import RecordHistoryModal from '@/components/history/RecordHistoryModal';
+import RowActions from '@/components/dashboard/RowActions';
 import EmptyState from '@/components/dashboard/EmptyState';
 import ObservationCell from '@/components/dashboard/ObservationCell';
 import ObservationModal from '@/components/dashboard/ObservationModal';
@@ -47,7 +51,7 @@ const COLUMNS: Column[] = [
   { key: 'observations', label: 'Observações', sortable: false, className: 'w-44' },
 ];
 
-const SHELL = 'overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card';
+const SHELL = 'overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-card';
 
 /**
  * Copy buttons: slate-300 on white was ~1.5:1 contrast, practically invisible.
@@ -93,6 +97,8 @@ export default function Table() {
     isPageFullySelected,
     updateStatus,
     updateObservations,
+    deleteRecord,
+    editRecord,
     setPageSize,
     producerOf,
     focusProducer,
@@ -136,6 +142,11 @@ export default function Table() {
    * modal bound to live data, so a concurrent status toggle is reflected in the
    * modal's context strip.
    */
+  /** Row awaiting delete confirmation; one dialog for the whole table, like the editor. */
+  const [deletingRow, setDeletingRow] = useState<SheetRowData | null>(null);
+  const [editingFieldsRow, setEditingFieldsRow] = useState<SheetRowData | null>(null);
+  const [historyRow, setHistoryRow] = useState<SheetRowData | null>(null);
+
   const editingRowLive = editingRow
     ? (paginatedRows.find((row) => row.cellRange === editingRow.cellRange) ?? editingRow)
     : null;
@@ -170,6 +181,7 @@ export default function Table() {
                     {column.label}
                   </th>
                 ))}
+                <th className="w-12 px-2 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -183,6 +195,7 @@ export default function Table() {
                       <Skeleton className="h-4" />
                     </td>
                   ))}
+                  <td className="px-2 py-3" />
                 </tr>
               ))}
             </tbody>
@@ -289,6 +302,9 @@ export default function Table() {
                       )}
                     </th>
                   ))}
+                  <th scope="col" className="w-12 px-2 py-3">
+                    <span className="sr-only">Ações</span>
+                  </th>
                 </tr>
               </thead>
 
@@ -445,6 +461,16 @@ export default function Table() {
                           onEdit={() => setEditingRow(row)}
                         />
                       </td>
+
+                      <td className="px-2 py-3 text-right">
+                        <RowActions
+                          row={row}
+                          disabled={isRowBusy}
+                          onEdit={() => setEditingFieldsRow(row)}
+                          onHistory={() => setHistoryRow(row)}
+                          onDelete={() => setDeletingRow(row)}
+                        />
+                      </td>
                     </m.tr>
                   );
                 })}
@@ -476,6 +502,15 @@ export default function Table() {
                   onToggleStatus={() => void updateStatus(row)}
                   onCopy={(value, key) => void copy(value, key)}
                   onEditObservations={() => setEditingRow(row)}
+                  actions={
+                    <RowActions
+                      row={row}
+                      disabled={isBulkMutating || pendingRanges.has(row.cellRange)}
+                      onEdit={() => setEditingFieldsRow(row)}
+                      onHistory={() => setHistoryRow(row)}
+                      onDelete={() => setDeletingRow(row)}
+                    />
+                  }
                   producer={focusedProducer ? null : producerOf(row)}
                   onFocusProducer={() => focusProducer(row)}
                 />
@@ -500,6 +535,42 @@ export default function Table() {
         row={editingRowLive}
         onClose={() => setEditingRow(null)}
         onSave={updateObservations}
+      />
+
+      {editingFieldsRow && (
+        <RecordFormModal
+          key={editingFieldsRow.cellRange}
+          open
+          editing={editingFieldsRow}
+          onClose={() => setEditingFieldsRow(null)}
+          onEdit={async (row, fields) => {
+            await editRecord(row, fields);
+            setEditingFieldsRow(null);
+          }}
+        />
+      )}
+
+      <RecordHistoryModal row={historyRow} onClose={() => setHistoryRow(null)} />
+
+      <ConfirmModal
+        open={deletingRow !== null}
+        setOpen={(open) => {
+          if (!open) setDeletingRow(null);
+        }}
+        title="Excluir registro"
+        message={
+          deletingRow
+            ? `A linha ${deletingRow.cellRange.replace(/^[A-Z]+/, '')} de ${deletingRow.name || 'registro sem nome'}${
+                deletingRow.cib ? ` (CIB ${deletingRow.cib})` : ''
+              } será apagada da planilha e as linhas abaixo sobem uma posição. Logo depois, dá para desfazer.`
+            : ''
+        }
+        confirmLabel="Excluir"
+        confirmAction={async () => {
+          if (!deletingRow) return;
+          await deleteRecord(deletingRow);
+          setDeletingRow(null);
+        }}
       />
     </div>
   );

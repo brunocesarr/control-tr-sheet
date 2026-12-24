@@ -22,7 +22,12 @@ export interface ActionMenuItem {
 interface ActionMenuProps {
   items: ActionMenuItem[];
   label?: string;
+  /** 'ghost': borderless trigger, for rows where a boxed button is too loud. */
+  variant?: 'default' | 'ghost';
 }
+
+/** Room the menu needs below its trigger before it opens upwards instead. */
+const FLIP_THRESHOLD_PX = 240;
 
 /**
  * Overflow ("⋯") menu following the WAI-ARIA menu button pattern:
@@ -33,8 +38,13 @@ interface ActionMenuProps {
  * Rare or destructive actions live here so they stop competing with daily
  * ones ("Zerar temporada" used to be a red button next to "Atualizar").
  */
-export default function ActionMenu({ items, label = 'Mais ações' }: ActionMenuProps) {
+export default function ActionMenu({
+  items,
+  label = 'Mais ações',
+  variant = 'default',
+}: ActionMenuProps) {
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -110,14 +120,22 @@ export default function ActionMenu({ items, label = 'Mais ações' }: ActionMenu
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          const rect = triggerRef.current?.getBoundingClientRect();
+          setOpenUp(Boolean(rect && window.innerHeight - rect.bottom < FLIP_THRESHOLD_PX));
+          setOpen((current) => !current);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' && !open) {
             event.preventDefault();
             setOpen(true);
           }
         }}
-        className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 focus-ring transition-colors hover:bg-slate-50 hover:text-slate-900 sm:size-9">
+        className={
+          variant === 'ghost'
+            ? 'grid size-9 place-items-center rounded-lg text-slate-400 focus-ring transition-colors hover:bg-slate-100 hover:text-slate-700 aria-expanded:bg-slate-100 aria-expanded:text-slate-700'
+            : 'grid size-10 place-items-center rounded-xl border border-slate-200 bg-surface text-slate-600 focus-ring transition-colors hover:bg-slate-50 hover:text-slate-900 sm:size-9'
+        }>
         <MdMoreVert aria-hidden className="text-lg" />
       </button>
 
@@ -133,7 +151,9 @@ export default function ActionMenu({ items, label = 'Mais ações' }: ActionMenu
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={easeOutFast}
-            className="absolute top-full right-0 z-50 mt-2 w-64 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-overlay">
+            className={`absolute right-0 z-50 w-64 rounded-xl border border-slate-200 bg-surface p-1.5 text-left shadow-overlay ${
+              openUp ? 'bottom-full mb-2 origin-bottom-right' : 'top-full mt-2 origin-top-right'
+            }`}>
             {items.map((item) => {
               const Icon = item.icon;
               const danger = item.tone === 'danger';

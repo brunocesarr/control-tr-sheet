@@ -16,6 +16,7 @@ const sheet = vi.hoisted(() => ({
   grid: [] as (string | number | null)[][],
   loaded: new Set<string>(),
   saves: 0,
+  deletes: 0,
   /** Rows appended to the history tab, and how they were sent. */
   history: null as null | { headers: string[]; rows: string[][]; rawFlags: boolean[] },
   formats: new Map<string, unknown>(),
@@ -26,6 +27,7 @@ function reset(rows: (string | null)[][], headers: string[] = HEADERS) {
   sheet.formats.clear();
   sheet.loaded.clear();
   sheet.saves = 0;
+  sheet.deletes = 0;
   sheet.history = null;
 }
 
@@ -66,15 +68,44 @@ vi.mock('google-spreadsheet', () => {
     get headerValues() {
       return sheet.grid[0] as string[];
     },
+    rowCount: 1000,
+    get columnCount() {
+      return (sheet.grid[0] ?? []).length;
+    },
+    async resize() {},
     async loadHeaderRow() {},
-    async getRows() {
-      return sheet.grid.slice(1).map((values, index) => ({
-        rowNumber: index + 2,
+    async getRows(options?: { offset?: number; limit?: number }) {
+      const start = 1 + (options?.offset ?? 0);
+      const end = options?.limit ? start + options.limit : undefined;
+      return sheet.grid.slice(start, end).map((values, index) => ({
+        rowNumber: start + index + 1,
         get: (header: string) => values[(sheet.grid[0] ?? []).indexOf(header)] ?? undefined,
+        async delete() {
+          sheet.deletes += 1;
+          sheet.grid.splice(start + index, 1);
+        },
       }));
     },
     async loadCells(ranges: string | string[]) {
-      for (const range of [ranges].flat()) sheet.loaded.add(range);
+      for (const range of [ranges].flat()) {
+        const [from, to] = range.split(':');
+        if (!to) {
+          sheet.loaded.add(range);
+          continue;
+        }
+        // 'A5:G7' → every cell in the block, as the real library loads them.
+        const start = parseA1(from!);
+        const end = parseA1(to);
+        for (let row = start.row; row <= end.row; row += 1) {
+          for (let column = start.column; column <= end.column; column += 1) {
+            let letters = '';
+            for (let n = column; n >= 0; n = Math.floor(n / 26) - 1) {
+              letters = String.fromCharCode((n % 26) + 65) + letters;
+            }
+            sheet.loaded.add(`${letters}${row + 1}`);
+          }
+        }
+      }
     },
     getCellByA1(a1: string) {
       if (!sheet.loaded.has(a1)) throw new Error(`Cell ${a1} not loaded`);
@@ -84,8 +115,7 @@ vi.mock('google-spreadsheet', () => {
           return sheet.grid[row]?.[column] ?? null;
         },
         set value(next: string | number | null) {
-          const target = sheet.grid[row];
-          if (target) target[column] = next;
+          (sheet.grid[row] ??= [])[column] = next;
         },
         get formattedValue() {
           return sheet.grid[row]?.[column] ?? null;
@@ -337,5 +367,207 @@ describe('delivery date column', () => {
     await repository.updateStatus(ana!, true);
     expect(sheet.grid[1]).toHaveLength(HEADERS.length);
     expect(sheet.formats.size).toBe(0);
+  });
+});
+
+describe('appendRecord', () => {
+  beforeEach(() => reset([ANA, BRUNO, CARLA]));
+
+  const input = {
+    cpf: '935.411.347-80',
+    name: 'DIANA',
+    cib: '4.000.000-4',
+    imovelRural: 'FAZENDA D',
+    observations: '',
+    hasDone: false,
+  };
+
+  it("writes the row after the last one in use, in the sheet's format", async () => {
+    const { record, change } = await repository.appendRecord(input);
+
+    expect(sheet.grid[4]).toEqual([
+      undefined,
+      'NÃO ENTREGUE',
+      '935.411.347-80',
+      'DIANA',
+      '4.000.000-4',
+      'FAZENDA D',
+    ]);
+    expect(sheet.saves).toBe(1);
+    expect(record).toMatchObject({ cellRange: 'B5', name: 'DIANA', hasDone: false });
+    expect(change).toMatchObject({ row: 5, before: '', after: 'NÃO ENTREGUE' });
+
+    // It reads back like any other row, with the same identity.
+    const rows = await repository.getSheet();
+    expect(rows.at(-1)).toMatchObject({ cellRange: 'B5', rowKey: record.rowKey });
+  });
+
+  it('keeps blank rows in the middle, and writes after them', async () => {
+    sheet.grid.push(['', '', '', '', '', '', '']);
+    sheet.grid.push(['', 'NÃO ENTREGUE', '', '', '', '', null]); // status only: in use
+    const { record } = await repository.appendRecord({ ...input, hasDone: true });
+    expect(record.cellRange).toBe('B7');
+    expect(sheet.grid[6]?.[1]).toBe('ENTREGUE');
+  });
+
+  it('refuses a record with the same CPF/CNPJ and CIB', async () => {
+    await expect(
+      repository.appendRecord({ ...input, cpf: '529.982.247-25', cib: '2.000.000-2' })
+    ).rejects.toMatchObject({ name: 'DuplicateRecordError', row: 3 });
+    expect(sheet.saves).toBe(0);
+  });
+
+  it('accepts another property of an existing producer', async () => {
+    const { record } = await repository.appendRecord({
+      ...input,
+      cpf: '529.982.247-25',
+      name: 'BRUNO',
+      cib: '5.000.000-5',
+    });
+    expect(record.cellRange).toBe('B5');
+  });
+
+  it('refuses text that Sheets would run as a formula', async () => {
+    await expect(
+      repository.appendRecord({ ...input, imovelRural: '=IMPORTXML("x")' })
+    ).rejects.toThrow('"="');
+    expect(sheet.saves).toBe(0);
+  });
+});
+
+describe('deleteRecord', () => {
+  beforeEach(() => reset([ANA, BRUNO, CARLA]));
+
+  it('deletes the row, moves the rest up, and reports what was there', async () => {
+    const { BRUNO: bruno } = await readTargets();
+    const change = await repository.deleteRecord(bruno!);
+
+    expect(sheet.deletes).toBe(1);
+    expect(sheet.grid.map((row) => row[3])).toEqual(['NOME', 'ANA', 'CARLA']);
+    expect(change).toMatchObject({ row: 3, name: 'BRUNO', before: 'NÃO ENTREGUE', after: '' });
+  });
+
+  it('refuses when the row now holds another record', async () => {
+    const { BRUNO: bruno } = await readTargets(); // B3
+    sheet.grid.splice(1, 1); // ANA deleted in Sheets: CARLA is now on row 3
+
+    await expect(repository.deleteRecord(bruno!)).rejects.toBeInstanceOf(RowMismatchError);
+    expect(sheet.deletes).toBe(0);
+    expect(sheet.grid.map((row) => row[3])).toEqual(['NOME', 'BRUNO', 'CARLA']);
+  });
+
+  it('only ever targets the STATUS column reference', async () => {
+    const { ANA: ana } = await readTargets();
+    await expect(repository.deleteRecord({ ...ana!, cellRange: 'D2' })).rejects.toThrow(
+      'Escrita bloqueada'
+    );
+    expect(sheet.deletes).toBe(0);
+  });
+});
+
+describe('updateRecord', () => {
+  beforeEach(() => reset([ANA, BRUNO, CARLA]));
+
+  const fieldsOf = (row: (string | null)[]) => ({
+    cpf: String(row[2]),
+    name: String(row[3]),
+    cib: String(row[4]),
+    imovelRural: String(row[5]),
+  });
+
+  it('writes only what changed and describes it', async () => {
+    const { ANA: ana } = await readTargets();
+    const { rowKey, change } = await repository.updateRecord(ana!, {
+      ...fieldsOf(ANA),
+      name: 'ANA MARIA',
+      imovelRural: 'FAZENDA NOVA',
+    });
+
+    expect(sheet.grid[1]?.slice(2, 6)).toEqual([
+      '111.444.777-35',
+      'ANA MARIA',
+      '1.000.000-1',
+      'FAZENDA NOVA',
+    ]);
+    expect(rowKey).toBe(ana!.rowKey); // CPF and CIB did not change
+    expect(change).toMatchObject({
+      row: 2,
+      before: 'Nome: ANA · Imóvel: FAZENDA A',
+      after: 'Nome: ANA MARIA · Imóvel: FAZENDA NOVA',
+    });
+  });
+
+  it('saves nothing when nothing changed', async () => {
+    const { ANA: ana } = await readTargets();
+    const result = await repository.updateRecord(ana!, fieldsOf(ANA));
+    expect(result.change).toBeNull();
+    expect(sheet.saves).toBe(0);
+  });
+
+  it('gives the record its new identity when CPF or CIB change', async () => {
+    const { ANA: ana } = await readTargets();
+    const { rowKey } = await repository.updateRecord(ana!, {
+      ...fieldsOf(ANA),
+      cib: '9.000.000-9',
+    });
+    expect(rowKey).not.toBe(ana!.rowKey);
+    const rows = await repository.getSheet();
+    expect(rows[0]?.rowKey).toBe(rowKey);
+  });
+
+  it("refuses an identity that is another row's", async () => {
+    const { ANA: ana } = await readTargets();
+    await expect(
+      repository.updateRecord(ana!, { ...fieldsOf(BRUNO), name: 'ANA' })
+    ).rejects.toMatchObject({ name: 'DuplicateRecordError', row: 3 });
+    expect(sheet.saves).toBe(0);
+  });
+
+  it('refuses when the row now holds another record', async () => {
+    const { BRUNO: bruno } = await readTargets();
+    sheet.grid.splice(1, 1);
+    await expect(
+      repository.updateRecord(bruno!, { ...fieldsOf(BRUNO), name: 'BRUNO X' })
+    ).rejects.toBeInstanceOf(RowMismatchError);
+    expect(sheet.saves).toBe(0);
+  });
+});
+
+describe('appendRecords', () => {
+  beforeEach(() => reset([ANA, BRUNO, CARLA]));
+
+  const record = (cpf: string, name: string, cib: string) => ({
+    cpf,
+    name,
+    cib,
+    imovelRural: '',
+    observations: '',
+    hasDone: false,
+  });
+
+  it('writes the new ones in consecutive rows, in one save, and skips the rest', async () => {
+    const result = await repository.appendRecords([
+      record('935.411.347-80', 'DIANA', '4.000.000-4'),
+      record('529.982.247-25', 'BRUNO', '2.000.000-2'), // already row 3
+      record('935.411.347-80', 'DIANA', '4.000.000-4'), // repeated in the batch
+      record('935.411.347-80', 'DIANA', '5.000.000-5'), // another property
+    ]);
+
+    expect(result.added.map((item) => [item.index, item.record.cellRange])).toEqual([
+      [0, 'B5'],
+      [3, 'B6'],
+    ]);
+    expect(result.skipped).toEqual([
+      { index: 1, row: 3 },
+      { index: 2, row: null },
+    ]);
+    expect(sheet.saves).toBe(1);
+    expect(sheet.grid[5]?.[4]).toBe('5.000.000-5');
+  });
+
+  it('writes nothing when every record is already there', async () => {
+    const result = await repository.appendRecords([record('111.444.777-35', 'ANA', '1.000.000-1')]);
+    expect(result.added).toEqual([]);
+    expect(sheet.saves).toBe(0);
   });
 });

@@ -1,89 +1,107 @@
+import { randomUUID } from 'node:crypto';
+
 import { cookies } from 'next/headers';
 
-import { createScopedClient } from '@/configs/appwrite';
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
-import { getSessionClaims, jsonError } from '@/helpers/auth.server';
-import { sessionCookieOptions, signSessionToken } from '@/helpers/jwt';
+import { getAuthorisedClaims, jsonError } from '@/helpers/auth.server';
+import { verifyFirebaseIdToken } from '@/helpers/firebase-token';
+import { expiredSessionCookieOptions, sessionCookieOptions, signSessionToken } from '@/helpers/jwt';
+import { fetchUserAccess } from '@/helpers/user-access';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' };
+
+/** Shown on the login screen as is. */
+const ACCESS_DENIED_MESSAGE = 'Seu acesso ao painel não está liberado. Fale com o administrador.';
 
 /**
  * GET /api/v1/auth/session
  *
  * Reports whether the httpOnly cookie is valid, for whom, and until when. The
- * browser cannot read the cookie itself, and knowing this lets AuthProvider
- * skip the createJWT() + POST exchange on page loads where the cookie is still
- * good. Returns no secrets: only the user id, the role flag and the expiry.
+ * browser cannot read the cookie itself, and this is what AuthProvider builds
+ * the signed-in user from, so page loads need no call to Firebase. Returns no
+ * secrets.
+ *
+ * The role is reconciled with the "Usuários" tab (getAuthorisedClaims), so
+ * the UI sees a role change within ~1 minute, and a removed or blocked user is
+ * reported as signed out.
  */
 export async function GET() {
-  const claims = await getSessionClaims();
+  const claims = await getAuthorisedClaims();
   if (!claims) {
-    return Response.json(
-      { authenticated: false },
-      { headers: { 'Cache-Control': 'private, no-store' } }
-    );
+    return Response.json({ authenticated: false }, { headers: NO_STORE });
   }
 
   return Response.json(
     {
       authenticated: true,
       userId: claims.sub,
+      email: claims.email ?? '',
+      name: claims.name ?? '',
       isAdmin: claims.isAdmin,
       expiresAt: claims.exp ? new Date(claims.exp * 1000).toISOString() : undefined,
     },
-    { headers: { 'Cache-Control': 'private, no-store' } }
+    { headers: NO_STORE }
   );
 }
 
 /**
- * POST /api/v1/auth/session
+ * POST /api/v1/auth/session  { idToken }
  *
- * Exchanges a short-lived Appwrite JWT (minted in the browser via
- * `account.createJWT()`) for our own httpOnly session cookie.
+ * Exchanges a Firebase ID token (from `user.getIdToken()` in the browser) for
+ * our own httpOnly session cookie.
  *
- * The critical step is `scoped.get()`: it asks Appwrite to validate the JWT
- * and hand back the authoritative user record. Labels therefore come from
- * Appwrite, never from client-supplied JSON — so `isAdmin` cannot be spoofed.
+ * Two checks, both server-side:
+ *   1. The token is genuine (verifyFirebaseIdToken): proves who this is.
+ *   2. The e-mail is allowed in the "Usuários" tab (fetchUserAccess): decides
+ *      whether they may enter, and as what. A Firebase account alone grants
+ *      nothing. If the sheet cannot be read, no new session is opened.
  */
 export async function POST(request: Request) {
   try {
-    const body = (await request.json().catch(() => null)) as { jwt?: string } | null;
-    const appwriteJwt = body?.jwt;
-
-    if (!appwriteJwt || typeof appwriteJwt !== 'string') {
-      return jsonError('Missing Appwrite JWT.', 400);
+    const body = (await request.json().catch(() => null)) as { idToken?: unknown } | null;
+    const idToken = body?.idToken;
+    if (typeof idToken !== 'string' || idToken.length === 0) {
+      return jsonError('Missing Firebase ID token.', 400);
     }
 
-    const scoped = createScopedClient(appwriteJwt);
+    const identity = await verifyFirebaseIdToken(idToken);
+    if (!identity) return jsonError('Invalid or expired Firebase ID token.', 401);
 
-    let user;
-    try {
-      user = await scoped.get();
-    } catch {
-      return jsonError('Invalid or expired Appwrite JWT.', 401);
+    const access = await fetchUserAccess(identity.email);
+    if (access === 'unknown') {
+      return jsonError(
+        'Não foi possível conferir seu acesso agora. Tente novamente em instantes.',
+        503
+      );
     }
+    if (!access.active) return jsonError(ACCESS_DENIED_MESSAGE, 403);
 
     const { token, expiresAt } = await signSessionToken({
-      userId: user.$id,
-      sessionId: appwriteJwt.slice(-24), // opaque correlation handle
-      isAdmin: Array.isArray(user.labels) && user.labels.includes('admin'),
-      email: user.email,
-      name: user.name,
+      userId: identity.uid,
+      sessionId: randomUUID(),
+      isAdmin: access.isAdmin,
+      email: identity.email,
+      name: identity.name,
     });
 
     const store = await cookies();
     store.set(SESSION_COOKIE_NAME, token, sessionCookieOptions(expiresAt));
 
-    return Response.json({
-      user: {
-        id: user.$id,
-        name: user.name,
-        email: user.email,
-        labels: user.labels ?? [],
+    return Response.json(
+      {
+        user: {
+          id: identity.uid,
+          name: identity.name ?? '',
+          email: identity.email,
+        },
+        isAdmin: access.isAdmin,
+        expiresAt: expiresAt.toISOString(),
       },
-      expiresAt: expiresAt.toISOString(),
-    });
+      { headers: NO_STORE }
+    );
   } catch (error) {
     console.error('[auth/session] POST failed', error);
     return jsonError('Could not establish session.', 500);
@@ -93,12 +111,6 @@ export async function POST(request: Request) {
 /** DELETE /api/v1/auth/session — clears the httpOnly cookie on logout. */
 export async function DELETE() {
   const store = await cookies();
-  store.set(SESSION_COOKIE_NAME, '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
+  store.set(SESSION_COOKIE_NAME, '', expiredSessionCookieOptions());
   return Response.json({ message: 'Session cleared.' });
 }

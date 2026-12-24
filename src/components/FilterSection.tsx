@@ -72,7 +72,7 @@ export default function FilterSection() {
             onChange={(event) => setKeyword(event.target.value)}
             placeholder="Buscar nome, CPF/CNPJ, CIB, imóvel…"
             enterKeyHint="search"
-            className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-12 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-surface pr-12 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
           />
 
           {keyword ? (

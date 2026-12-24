@@ -49,7 +49,7 @@ export default function Tooltip({ label, enabled = true, side = 'right', childre
             animate={{ opacity: 1, scale: 1, x: 0 }}
             exit={{ opacity: 0, scale: 0.96 }}
             transition={springSnap}
-            className={`pointer-events-none absolute z-50 rounded-md bg-slate-800 px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg ring-1 ring-white/10 ${position}`}>
+            className={`theme-static pointer-events-none absolute z-50 rounded-md bg-slate-800 px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg ring-1 ring-white/10 ${position}`}>
             {label}
           </m.span>
         )}

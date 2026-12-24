@@ -192,3 +192,132 @@ export function computeDeadlineStatus(
 
   return { deadline, daysLeft, level, neededPerWeek, behindPace };
 }
+
+// ── Delivery chart ──────────────────────────────────────────────────────────
+
+export type DeliveryGrain = 'day' | 'week' | 'month';
+
+export interface DeliveryBucket {
+  /** First day of the bucket, ISO. */
+  start: string;
+  /** Last day of the bucket, ISO (inclusive). */
+  end: string;
+  count: number;
+  /** True for the bucket that contains today (still filling up). */
+  current: boolean;
+}
+
+const MONTHS_SHORT = [
+  'jan',
+  'fev',
+  'mar',
+  'abr',
+  'mai',
+  'jun',
+  'jul',
+  'ago',
+  'set',
+  'out',
+  'nov',
+  'dez',
+];
+const MONTHS_LONG = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+function addDays(iso: string, days: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function monthStart(iso: string, offset = 0): string {
+  const [year, month] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1 + offset, 1));
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Deliveries per day, week (Monday start) or month, oldest first, ending
+ * with the bucket that contains `today`. Empty buckets are kept (a zero is
+ * information: nothing was delivered that week).
+ */
+export function bucketDeliveries(
+  dates: readonly string[],
+  grain: DeliveryGrain,
+  count: number,
+  today: string = todayIso()
+): DeliveryBucket[] {
+  const buckets: DeliveryBucket[] = [];
+  for (let index = count - 1; index >= 0; index -= 1) {
+    let start: string;
+    let end: string;
+    if (grain === 'day') {
+      start = addDays(today, -index);
+      end = start;
+    } else if (grain === 'week') {
+      start = addDays(weekStart(today), -7 * index);
+      end = addDays(start, 6);
+    } else {
+      start = monthStart(today, -index);
+      end = addDays(monthStart(today, -index + 1), -1);
+    }
+    buckets.push({ start, end, count: 0, current: index === 0 });
+  }
+
+  const first = buckets[0]?.start ?? today;
+  const last = buckets.at(-1)?.end ?? today;
+  for (const iso of dates) {
+    if (iso < first || iso > last) continue;
+    // Buckets are contiguous and sorted: the last one starting on or before
+    // the date is the one that holds it.
+    for (let index = buckets.length - 1; index >= 0; index -= 1) {
+      const bucket = buckets[index]!;
+      if (bucket.start <= iso) {
+        bucket.count += 1;
+        break;
+      }
+    }
+  }
+  return buckets;
+}
+
+/** Short axis label: '23/12' for days and weeks, 'dez' for months. */
+export function bucketAxisLabel(bucket: DeliveryBucket, grain: DeliveryGrain): string {
+  if (grain === 'month') return MONTHS_SHORT[Number(bucket.start.slice(5, 7)) - 1] ?? '';
+  return formatIsoDate(bucket.start, false);
+}
+
+/** Full name for tooltips and the table view. */
+export function bucketLongLabel(bucket: DeliveryBucket, grain: DeliveryGrain): string {
+  if (grain === 'day') return formatIsoDate(bucket.start);
+  if (grain === 'week') {
+    return `Semana de ${formatIsoDate(bucket.start, false)} a ${formatIsoDate(bucket.end, false)}`;
+  }
+  const month = MONTHS_LONG[Number(bucket.start.slice(5, 7)) - 1] ?? '';
+  return `${month.charAt(0).toUpperCase()}${month.slice(1)} de ${bucket.start.slice(0, 4)}`;
+}
+
+/** How many of `dates` fall today and in the current week. */
+export function recentDeliveries(
+  dates: readonly string[],
+  today: string = todayIso()
+): { today: number; week: number } {
+  const monday = weekStart(today);
+  let onToday = 0;
+  let onWeek = 0;
+  for (const iso of dates) {
+    if (iso === today) onToday += 1;
+    if (iso >= monday && iso <= today) onWeek += 1;
+  }
+  return { today: onToday, week: onWeek };
+}

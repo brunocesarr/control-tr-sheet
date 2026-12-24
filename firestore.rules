@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Only the server writes and reads, with the Firebase service account, which
+// these rules do not apply to. Browsers get nothing: the change log holds
+// names and CPFs. Paste this into Firebase Console → Firestore → Rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

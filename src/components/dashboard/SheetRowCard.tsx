@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { MdCheck, MdContentCopy, MdErrorOutline } from 'react-icons/md';
 
 import ObservationCell from '@/components/dashboard/ObservationCell';
@@ -19,6 +20,8 @@ interface SheetRowCardProps {
   onToggleStatus: () => void;
   onCopy: (value: string, key: string) => void;
   onEditObservations: () => void;
+  /** Row menu (edit, history, delete), top-right of the card. */
+  actions: ReactNode;
   /** Set when the producer owns more than one property. */
   producer?: ProducerSummary | null;
   onFocusProducer?: () => void;
@@ -39,6 +42,7 @@ export default function SheetRowCard({
   onToggleStatus,
   onCopy,
   onEditObservations,
+  actions,
   producer,
   onFocusProducer,
 }: SheetRowCardProps) {
@@ -50,7 +54,7 @@ export default function SheetRowCard({
     // scanned for what is left without reading a single label.
     <article
       className={`relative flex flex-col gap-3 border-b border-slate-100 py-4 pr-4 pl-5 transition-colors ${
-        isSelected ? 'bg-emerald-50/60' : 'bg-white'
+        isSelected ? 'bg-emerald-50/60' : 'bg-surface'
       }`}>
       <span
         aria-hidden
@@ -138,6 +142,8 @@ export default function SheetRowCard({
             )}
           </dl>
         </div>
+
+        <div className="-mt-1.5 -mr-2 shrink-0">{actions}</div>
       </div>
 
       {/* Footer: the two things you do from a phone, side by side at the

@@ -7,13 +7,10 @@ import {
   MdErrorOutline,
   MdInfoOutline,
   MdOutlineWarningAmber,
-  MdVisibility,
-  MdVisibilityOff,
 } from 'react-icons/md';
 
 import Modal from '@/components/Modal';
 import { iconPop } from '@/configs/motion';
-import { validateEmail } from '@/helpers/validators';
 import { fadeUp } from '@/helpers/motion';
 
 type Variant = 'error' | 'warning' | 'success' | 'info';
@@ -75,7 +72,7 @@ export function AlertModal({
         type="button"
         onClick={() => setOpen(false)}
         whileTap={{ scale: 0.97 }}
-        className={`${BASE_BUTTON} bg-slate-900 text-white hover:bg-slate-800`}>
+        className={`${BASE_BUTTON} bg-slate-900 text-slate-50 hover:bg-slate-800`}>
         Entendi
       </m.button>
     </Modal>
@@ -180,7 +177,7 @@ export function ConfirmModal({
           type="button"
           onClick={close}
           disabled={isSubmitting}
-          className={`${BASE_BUTTON} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+          className={`${BASE_BUTTON} border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50`}>
           {cancelLabel}
         </button>
         <m.button
@@ -199,117 +196,6 @@ export function ConfirmModal({
           ) : (
             confirmLabel
           )}
-        </m.button>
-      </div>
-    </Modal>
-  );
-}
-
-// ── New email ──────────────────────────────────────────────────────────────
-interface NewEmailModalProps {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  confirmAction: (email: string, password: string) => Promise<void>;
-}
-
-const FIELD =
-  'w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20';
-
-export function NewEmailModal({ open, setOpen, confirmAction }: NewEmailModalProps) {
-  const [newEmail, setNewEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [touched, setTouched] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  /**
-   * Credentials are cleared in the handlers that close the modal, not in a
-   * useEffect watching `open` — that fired a synchronous setState during commit
-   * and tripped react-hooks/set-state-in-effect.
-   */
-  const handleClose = useCallback(() => {
-    setNewEmail('');
-    setPassword('');
-    setShowPassword(false);
-    setTouched(false);
-    setOpen(false);
-  }, [setOpen]);
-
-  const emailLooksWrong = touched && newEmail.length > 0 && !validateEmail(newEmail);
-  const isValidInputs = validateEmail(newEmail) && password.length > 0;
-
-  const handleConfirm = async () => {
-    setIsSubmitting(true);
-    try {
-      await confirmAction(newEmail, password);
-      handleClose();
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <Modal
-      open={open}
-      onClose={handleClose}
-      size="md"
-      dismissible={!isSubmitting}
-      icon={<VariantIcon variant="info" />}
-      title="Alterar e-mail"
-      description="Confirme sua senha atual para alterar o endereço de e-mail.">
-      <div className="flex flex-col gap-4 text-left">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-slate-700">Novo e-mail</span>
-          <input
-            type="email"
-            autoComplete="email"
-            value={newEmail}
-            onChange={(event) => setNewEmail(event.target.value)}
-            onBlur={() => setTouched(true)}
-            aria-invalid={emailLooksWrong}
-            placeholder="novo@email.com"
-            className={`${FIELD} ${
-              emailLooksWrong ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : ''
-            }`}
-          />
-          {emailLooksWrong && (
-            <m.span
-              initial={{ opacity: 0, y: -3 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="text-xs font-medium text-red-600">
-              Informe um endereço de e-mail válido.
-            </m.span>
-          )}
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-slate-700">Senha atual</span>
-          <span className="relative block">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-              className={`${FIELD} pr-11`}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((current) => !current)}
-              aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">
-              {showPassword ? <MdVisibilityOff aria-hidden /> : <MdVisibility aria-hidden />}
-            </button>
-          </span>
-        </label>
-
-        <m.button
-          type="button"
-          onClick={handleConfirm}
-          disabled={!isValidInputs || isSubmitting}
-          whileTap={{ scale: 0.97 }}
-          className={`${BASE_BUTTON} bg-emerald-600 text-white hover:bg-emerald-500`}>
-          {isSubmitting ? 'Salvando…' : 'Salvar'}
         </m.button>
       </div>
     </Modal>

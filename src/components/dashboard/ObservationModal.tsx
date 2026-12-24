@@ -197,7 +197,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
                 onClick={() => setConfirm('remove')}
                 disabled={isSubmitting}
                 whileTap={{ scale: 0.97 }}
-                className={`${BUTTON} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>
+                className={`${BUTTON} border border-red-200 bg-surface text-red-700 hover:bg-red-50`}>
                 <MdDeleteOutline aria-hidden /> Remover
               </m.button>
             )}
@@ -207,7 +207,7 @@ export default function ObservationModal({ row, onClose, onSave }: ObservationMo
                 type="button"
                 onClick={handleClose}
                 disabled={isSubmitting}
-                className={`${BUTTON} flex-1 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 sm:flex-none`}>
+                className={`${BUTTON} flex-1 border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50 sm:flex-none`}>
                 Cancelar
               </button>
 

@@ -6,7 +6,7 @@ import { expect, mintSession, test } from './fixtures';
 test('reports a server failure without personal data', async ({ page, sheet }) => {
   sheet.allowReports = true;
   // A search with a CPF in the address: it must not reach the logs.
-  await page.goto('/home?busca=111.444.777-35');
+  await page.goto('/registros?busca=111.444.777-35');
   await page.getByRole('switch', { name: 'Marcar entrega de ANA PEREIRA' }).waitFor();
 
   sheet.failNextWriteWithServerError();
@@ -18,7 +18,7 @@ test('reports a server failure without personal data', async ({ page, sheet }) =
     kind: 'request',
     message: 'Não foi possível atualizar o status.',
     status: 500,
-    path: '/home',
+    path: '/registros',
     endpoint: 'PATCH /api/v1/sheet',
   });
   expect(JSON.stringify(sheet.calls.reports)).not.toContain('111.444.777-35');

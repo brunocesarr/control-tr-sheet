@@ -7,11 +7,18 @@ import {
 } from 'google-spreadsheet';
 
 import { isoToSheetSerial, parseSheetDate, todayIso } from '@/helpers/delivery-pace';
+import { startsLikeFormula, type NewRecordInput } from '@/helpers/new-record';
+import type { SheetGrid } from '@/helpers/sheet-grid';
 import { RowMismatchError, rowIdentityKey } from '@/helpers/row-identity';
 import { normaliseObservation, rowNumberFromA1 } from '@/helpers/sheet-observations';
 
 import { serverEnv } from '@/configs/env.server';
-import { COLUMN_ALIASES, HeaderResolver, type HeaderMatch } from '@/helpers/sheet-headers';
+import {
+  COLUMN_ALIASES,
+  HeaderResolver,
+  columnIndexToLetter,
+  type HeaderMatch,
+} from '@/helpers/sheet-headers';
 import {
   detectWriteFormat,
   parseStatus,
@@ -20,6 +27,7 @@ import {
   type StatusWriteFormat,
 } from '@/helpers/sheet-status';
 import { withRetry } from '@/helpers/utils';
+import { withWriteLock } from '@/helpers/write-lock';
 import type { RawSheetRow } from '@/interfaces/tr-sheet';
 import { getSpreadSheetAccountAuth } from '@/repositories/base/apiGoogleSheet';
 
@@ -55,6 +63,10 @@ interface LoadedSheet {
  * (loadSheetWithHeaders), so inserting or moving a column in the sheet can
  * never make a write land in the wrong column, which is the failure this file
  * guards against everywhere else.
+ *
+ * The cache is per instance, and that is fine: it holds no data that a write
+ * decision depends on. Cells are always re-fetched with loadCells() before
+ * they are checked or written.
  */
 const WORKSHEET_CACHE_TTL_MS = 5 * 60_000;
 let documentCache: { value: Promise<GoogleSpreadsheet>; expiresAt: number } | null = null;
@@ -108,14 +120,27 @@ async function withWorksheetRecovery<T>(operation: () => Promise<T>): Promise<T>
 }
 
 /**
- * Writes run one at a time per instance. The cached worksheet keeps a single
- * cell cache, and saveUpdatedCells() saves every dirty cell in it, so two
- * interleaved writes could otherwise save, or fail on, each other's cells.
+ * Writes are serialised at two levels, because they solve different problems:
+ *
+ *   1. writeQueue (in memory, per instance). The cached worksheet keeps a
+ *      single cell cache, and saveUpdatedCells() saves every dirty cell in it,
+ *      so two interleaved writes in the SAME instance could otherwise save, or
+ *      fail on, each other's cells.
+ *
+ *   2. withWriteLock (Redis, across instances). Vercel runs several instances
+ *      at once; the queue above cannot see the others. The lock makes the
+ *      whole read → assertRowIdentity → write sequence exclusive among every
+ *      writer of this app, so a check can never be invalidated by another
+ *      instance between the read and the save.
+ *
+ * The local queue runs first so an instance never holds the distributed lock
+ * while its own writes wait behind each other.
  */
 let writeQueue: Promise<unknown> = Promise.resolve();
 
 function serialiseWrite<T>(task: () => Promise<T>): Promise<T> {
-  const run = writeQueue.then(task, task);
+  const locked = () => withWriteLock(`sheet:${serverEnv.googleSheetId}`, task);
+  const run = writeQueue.then(locked, locked);
   writeQueue = run.catch(() => undefined);
   return run;
 }
@@ -473,4 +498,342 @@ async function writeObservations(
     observations: value,
     change: { row: rowNumber, rowKey: target.rowKey, ...identity, before, after: value },
   };
+}
+
+/** Sheet row number of the first record with this identity, or null. */
+function findRowWithKey(
+  rows: readonly GoogleSpreadsheetRow[],
+  headers: HeaderResolver,
+  rowKey: string,
+  exceptRow?: number
+): number | null {
+  for (const row of rows) {
+    if (row.rowNumber === exceptRow) continue;
+    const identity = {
+      cpf: headers.read(row, COLUMN_ALIASES.cpf),
+      cib: headers.read(row, COLUMN_ALIASES.cib),
+      name: headers.read(row, COLUMN_ALIASES.name),
+    };
+    if (!identity.cpf && !identity.name) continue;
+    if (rowIdentityKey(identity) === rowKey) return row.rowNumber;
+  }
+  return null;
+}
+
+/** A record with the same CPF/CNPJ and CIB already exists (sheet row `row`). */
+export class DuplicateRecordError extends Error {
+  constructor(readonly row: number) {
+    super(`Registro já existe na linha ${row}.`);
+    this.name = 'DuplicateRecordError';
+  }
+}
+
+/** What happened to each record of an import, by its position in the input. */
+export interface AppendResult {
+  added: { index: number; record: RawSheetRow; change: SheetChange }[];
+  /** Already in the sheet (`row`), or repeated earlier in the same batch. */
+  skipped: { index: number; row: number | null }[];
+}
+
+/**
+ * Adds a record in the first row after the last one in use.
+ *
+ * Runs under the same write lock as every other write, so two people adding
+ * at once cannot pick the same row. The target row is still checked empty
+ * right before writing, in case someone typed into it in Google Sheets.
+ */
+export async function appendRecord(
+  input: NewRecordInput
+): Promise<{ record: RawSheetRow; change: SheetChange }> {
+  const { added, skipped } = await appendRecords([input]);
+  const [first] = added;
+  if (!first) throw new DuplicateRecordError(skipped[0]?.row ?? 0);
+  return { record: first.record, change: first.change };
+}
+
+/**
+ * Adds several records in consecutive rows after the last one in use, in one
+ * save. Records already in the sheet (same CPF/CNPJ + CIB), or repeated in
+ * the batch, are skipped and reported; the others are written.
+ */
+export function appendRecords(inputs: readonly NewRecordInput[]): Promise<AppendResult> {
+  if (inputs.length === 0) return Promise.resolve({ added: [], skipped: [] });
+  return serialiseWrite(() => withWorksheetRecovery(() => writeNewRecords(inputs)));
+}
+
+async function writeNewRecords(inputs: readonly NewRecordInput[]): Promise<AppendResult> {
+  const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
+  const cpfHeader = headers.require('CPF', COLUMN_ALIASES.cpf);
+  const nameHeader = headers.require('NOME', COLUMN_ALIASES.name);
+  const cibHeader = headers.find(COLUMN_ALIASES.cib);
+  const imovelHeader = headers.find(COLUMN_ALIASES.imovelRural);
+  const observationsHeader = headers.find(COLUMN_ALIASES.observations);
+  const dateHeader = headers.find(COLUMN_ALIASES.deliveredAt);
+
+  const rows = await withRetry(() => worksheet.getRows());
+  const existing = new Map<string, number>();
+  for (const row of rows) {
+    const identity = {
+      cpf: headers.read(row, COLUMN_ALIASES.cpf),
+      cib: headers.read(row, COLUMN_ALIASES.cib),
+      name: headers.read(row, COLUMN_ALIASES.name),
+    };
+    if (!identity.cpf && !identity.name) continue;
+    const key = rowIdentityKey(identity);
+    if (!existing.has(key)) existing.set(key, row.rowNumber);
+  }
+
+  const skipped: AppendResult['skipped'] = [];
+  const accepted: { index: number; input: NewRecordInput; rowKey: string }[] = [];
+  const inBatch = new Set<string>();
+  inputs.forEach((input, index) => {
+    const rowKey = rowIdentityKey(input);
+    if (existing.has(rowKey)) skipped.push({ index, row: existing.get(rowKey) ?? null });
+    else if (inBatch.has(rowKey)) skipped.push({ index, row: null });
+    else {
+      inBatch.add(rowKey);
+      accepted.push({ index, input, rowKey });
+    }
+  });
+  if (accepted.length === 0) return { added: [], skipped };
+
+  // getRows() stops at the last row with any value, blank rows in between
+  // included, so the rows after it are free.
+  const first = (rows.at(-1)?.rowNumber ?? 1) + 1;
+  const last = first + accepted.length - 1;
+  if (last > worksheet.rowCount) {
+    await withRetry(() =>
+      worksheet.resize({ rowCount: last + 100, columnCount: worksheet.columnCount })
+    );
+  }
+
+  const lastLetter = columnIndexToLetter(Math.max(worksheet.headerValues.length, 1) - 1);
+  const previousStatus = first > 2 ? `${statusHeader.letter}${first - 1}` : null;
+  await withRetry(() =>
+    worksheet.loadCells([
+      `A${first}:${lastLetter}${last}`,
+      ...(previousStatus ? [previousStatus] : []),
+    ])
+  );
+
+  const columnCount = Math.max(worksheet.headerValues.length, 1);
+  for (let rowNumber = first; rowNumber <= last; rowNumber += 1) {
+    for (let column = 0; column < columnCount; column += 1) {
+      const value = worksheet.getCellByA1(`${columnIndexToLetter(column)}${rowNumber}`).value;
+      if (value !== null && value !== undefined && value !== '' && value !== false) {
+        throw new RowMismatchError(`${statusHeader.letter}${rowNumber}`);
+      }
+    }
+  }
+
+  const labels = serverEnv.sheetStatusLabels;
+  // A fresh row gives no hint, so follow the row above (checkbox or text).
+  const formatHint =
+    worksheet.getCellByA1(`${statusHeader.letter}${first}`).value ??
+    (previousStatus ? worksheet.getCellByA1(previousStatus).value : null);
+  const format = resolveWriteFormat(formatHint);
+  const today = todayIso();
+
+  const added = accepted.map(({ index, input, rowKey }, offset): AppendResult['added'][number] => {
+    const target = first + offset;
+    const writeText = (header: HeaderMatch | null, text: string) => {
+      if (!header || !text) return;
+      // Last line of defence; the routes already refuse these.
+      if (startsLikeFormula(text)) throw new Error('Texto começando com "=" não é aceito.');
+      worksheet.getCellByA1(`${header.letter}${target}`).value = text;
+    };
+    writeText(cpfHeader, input.cpf);
+    writeText(nameHeader, input.name);
+    writeText(cibHeader, input.cib);
+    writeText(imovelHeader, input.imovelRural);
+    writeText(observationsHeader, input.observations);
+
+    const statusRange = `${statusHeader.letter}${target}`;
+    worksheet.getCellByA1(statusRange).value = toCellValue(input.hasDone, format, labels);
+    stampDeliveryDate(
+      worksheet,
+      dateHeader ? `${dateHeader.letter}${target}` : null,
+      false,
+      input.hasDone,
+      today
+    );
+
+    const status = toDisplayStatus(input.hasDone, labels);
+    return {
+      index,
+      record: {
+        cellRange: statusRange,
+        rowKey,
+        hasDone: input.hasDone,
+        status,
+        cpf: input.cpf,
+        name: input.name,
+        cib: input.cib || undefined,
+        imovelRural: input.imovelRural || undefined,
+        observations: input.observations || undefined,
+        deliveredAt: input.hasDone && dateHeader ? today : undefined,
+      },
+      change: {
+        row: target,
+        rowKey,
+        cpf: input.cpf,
+        name: input.name,
+        cib: input.cib,
+        before: '',
+        after: status,
+      },
+    };
+  });
+
+  await withRetry(() => worksheet.saveUpdatedCells());
+  return { added, skipped };
+}
+
+/**
+ * Deletes the record's row; the rows below move up, as in Google Sheets.
+ *
+ * Same identity check as every write: if the row no longer holds the record
+ * the client saw, nothing is deleted (RowMismatchError). Other open screens
+ * notice the shift through that same check and reload before their next write.
+ */
+export function deleteRecord(target: RowTarget): Promise<SheetChange> {
+  return serialiseWrite(() => withWorksheetRecovery(() => removeRecordRow(target)));
+}
+
+async function removeRecordRow(target: RowTarget): Promise<SheetChange> {
+  const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
+  assertRangeTargetsStatusColumn(target.cellRange, statusHeader);
+  const rowNumber = rowNumberOf(target.cellRange);
+
+  await withRetry(() =>
+    worksheet.loadCells([target.cellRange, ...identityRangesFor(headers, [target])])
+  );
+  const identity = assertRowIdentity(worksheet, headers, target);
+  const status = toDisplayStatus(
+    parseStatus(worksheet.getCellByA1(target.cellRange).value),
+    serverEnv.sheetStatusLabels
+  );
+
+  // offset counts from the first row under the header (row 2).
+  const [row] = await withRetry(() => worksheet.getRows({ offset: rowNumber - 2, limit: 1 }));
+  if (!row || row.rowNumber !== rowNumber) throw new RowMismatchError(target.cellRange);
+
+  // Deliberately NOT retried: if a timed-out delete had in fact gone through,
+  // a retry would delete the row that moved up into its place.
+  await row.delete();
+
+  return { row: rowNumber, rowKey: target.rowKey, ...identity, before: status, after: '' };
+}
+
+/** The identifying fields a person can correct from the edit form. */
+export interface RecordFields {
+  cpf: string;
+  name: string;
+  cib: string;
+  imovelRural: string;
+}
+
+const FIELD_LABELS: Record<keyof RecordFields, string> = {
+  cpf: 'CPF/CNPJ',
+  name: 'Nome',
+  cib: 'CIB',
+  imovelRural: 'Imóvel',
+};
+
+/**
+ * Corrects a record's CPF/CNPJ, name, CIB or property.
+ *
+ * Same identity check as every write. Changing CPF or CIB changes the
+ * record's identity, so the new identity must not belong to another row
+ * (DuplicateRecordError). Returns the new rowKey, and `change: null` when
+ * nothing differed (nothing is saved then).
+ */
+export function updateRecord(
+  target: RowTarget,
+  fields: RecordFields
+): Promise<{ rowKey: string; change: SheetChange | null }> {
+  return serialiseWrite(() => withWorksheetRecovery(() => writeRecordFields(target, fields)));
+}
+
+async function writeRecordFields(
+  target: RowTarget,
+  fields: RecordFields
+): Promise<{ rowKey: string; change: SheetChange | null }> {
+  const { worksheet, headers, statusHeader } = await loadSheetWithHeaders();
+  assertRangeTargetsStatusColumn(target.cellRange, statusHeader);
+  const rowNumber = rowNumberOf(target.cellRange);
+
+  const columns: Record<keyof RecordFields, HeaderMatch | null> = {
+    cpf: headers.require('CPF', COLUMN_ALIASES.cpf),
+    name: headers.require('NOME', COLUMN_ALIASES.name),
+    cib: headers.find(COLUMN_ALIASES.cib),
+    imovelRural: headers.find(COLUMN_ALIASES.imovelRural),
+  };
+
+  const rowKey = rowIdentityKey(fields);
+  if (rowKey !== target.rowKey) {
+    const rows = await withRetry(() => worksheet.getRows());
+    const duplicateRow = findRowWithKey(rows, headers, rowKey, rowNumber);
+    if (duplicateRow !== null) throw new DuplicateRecordError(duplicateRow);
+  }
+
+  const ranges = Object.values(columns).flatMap((column) =>
+    column ? [`${column.letter}${rowNumber}`] : []
+  );
+  await withRetry(() =>
+    worksheet.loadCells([...new Set([...ranges, ...identityRangesFor(headers, [target])])])
+  );
+  assertRowIdentity(worksheet, headers, target);
+
+  const before: string[] = [];
+  const after: string[] = [];
+  for (const key of Object.keys(columns) as (keyof RecordFields)[]) {
+    const column = columns[key];
+    if (!column) continue;
+    const cell = worksheet.getCellByA1(`${column.letter}${rowNumber}`);
+    const current = String(cell.formattedValue ?? cell.value ?? '').trim();
+    const next = fields[key];
+    if (current === next) continue;
+    if (startsLikeFormula(next)) throw new Error('Texto começando com "=" não é aceito.');
+    cell.value = next === '' ? null : next;
+    before.push(`${FIELD_LABELS[key]}: ${current || '—'}`);
+    after.push(`${FIELD_LABELS[key]}: ${next || '—'}`);
+  }
+
+  if (before.length === 0) return { rowKey: target.rowKey, change: null };
+  await withRetry(() => worksheet.saveUpdatedCells());
+
+  return {
+    rowKey,
+    change: {
+      row: rowNumber,
+      rowKey,
+      cpf: fields.cpf,
+      name: fields.name,
+      cib: fields.cib,
+      before: before.join(' · '),
+      after: after.join(' · '),
+    },
+  };
+}
+
+/** Every column of every row in use, as displayed (see helpers/sheet-grid). */
+export function readGrid(): Promise<SheetGrid> {
+  return withWorksheetRecovery(async () => {
+    const { worksheet } = await loadSheetWithHeaders();
+    const headers = worksheet.headerValues.map((header) => header ?? '');
+    const rows = await withRetry(() => worksheet.getRows());
+    return {
+      headers,
+      rows: rows
+        .map((row) => ({
+          row: row.rowNumber,
+          values: headers.map((header) => {
+            const value = header ? row.get(header) : undefined;
+            return value === null || value === undefined ? '' : String(value);
+          }),
+        }))
+        .filter(({ values }) => values.some((value) => value.trim() !== '')),
+    };
+  });
 }

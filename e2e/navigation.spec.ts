@@ -2,8 +2,8 @@ import { expect, test } from './fixtures';
 import { test as anonymous } from '@playwright/test';
 
 anonymous('sends a signed-out visitor to login, keeping the link', async ({ page }) => {
-  await page.goto('/home?status=pendentes');
-  await expect(page).toHaveURL(/\/login\?redirectTo=%2Fhome%3Fstatus%3Dpendentes/);
+  await page.goto('/registros?status=pendentes');
+  await expect(page).toHaveURL(/\/login\?redirectTo=%2Fregistros%3Fstatus%3Dpendentes/);
   await expect(page.getByRole('button', { name: /Entrar/ })).toBeVisible();
 });
 

@@ -1,0 +1,44 @@
+import 'server-only';
+
+import { fetchUserAccess } from '@/helpers/user-access';
+import { signSessionToken, type SessionClaims } from '@/helpers/jwt';
+
+/**
+ * Reconciles verified session claims with the user's CURRENT access in the
+ * "Usuários" tab (user-access.ts). Transport-agnostic: proxy.ts applies the
+ * result to a NextResponse, auth.server.ts to next/headers cookies().
+ *
+ *   unchanged → claims still match (or the sheet gave no definitive answer).
+ *   updated   → role changed: use the new claims and re-issue the cookie.
+ *               The new token keeps the ORIGINAL expiry, so a role change
+ *               never extends a session.
+ *   revoked   → e-mail removed or marked inactive: treat as signed out.
+ */
+export type ReconciledSession =
+  | { state: 'unchanged'; claims: SessionClaims }
+  | { state: 'updated'; claims: SessionClaims; token: string; expiresAt: Date }
+  | { state: 'revoked' };
+
+export async function reconcileSession(claims: SessionClaims): Promise<ReconciledSession> {
+  const access = await fetchUserAccess(claims.email);
+
+  if (access === 'unknown') return { state: 'unchanged', claims };
+  if (!access.active) return { state: 'revoked' };
+  if (access.isAdmin === claims.isAdmin) return { state: 'unchanged', claims };
+
+  const { token, expiresAt } = await signSessionToken({
+    userId: claims.sub,
+    sessionId: claims.sessionId,
+    isAdmin: access.isAdmin,
+    email: claims.email,
+    name: claims.name,
+    expiresAt: claims.exp ? new Date(claims.exp * 1000) : undefined,
+  });
+
+  return {
+    state: 'updated',
+    claims: { ...claims, isAdmin: access.isAdmin },
+    token,
+    expiresAt,
+  };
+}

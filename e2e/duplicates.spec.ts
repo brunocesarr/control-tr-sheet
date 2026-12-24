@@ -13,7 +13,7 @@ test('points out duplicated rows for review, without deleting anything', async (
     observations: 'Copiado da planilha antiga',
   });
 
-  await page.goto('/home');
+  await page.goto('/registros');
   const notice = page.getByRole('status').filter({ hasText: 'mais de uma vez na planilha' });
   await expect(notice).toContainText('1 registro aparece mais de uma vez na planilha');
 
@@ -36,6 +36,6 @@ test('points out duplicated rows for review, without deleting anything', async (
 
 test('says so when there are no duplicates', async ({ page, sheet }) => {
   void sheet;
-  await page.goto('/home?status=duplicados');
+  await page.goto('/registros?status=duplicados');
   await expect(page.getByText('Nenhum registro duplicado. Tudo certo.')).toBeVisible();
 });

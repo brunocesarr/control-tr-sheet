@@ -93,7 +93,7 @@ export default function DuplicatesReview() {
 
   return (
     <section aria-labelledby="duplicates-title" className="flex flex-col gap-3">
-      <header className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-card sm:flex-row sm:items-start sm:justify-between sm:p-5">
+      <header className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-surface p-4 shadow-card sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0">
           <h2 id="duplicates-title" className="text-base font-semibold text-slate-900">
             Registros duplicados
@@ -107,13 +107,13 @@ export default function DuplicatesReview() {
         <button
           type="button"
           onClick={resetFilter}
-          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 focus-ring transition-colors hover:bg-slate-50 sm:h-10">
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-surface px-3.5 text-sm font-medium text-slate-700 focus-ring transition-colors hover:bg-slate-50 sm:h-10">
           <MdArrowBack aria-hidden /> Voltar
         </button>
       </header>
 
       {visible.length === 0 ? (
-        <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
+        <p className="rounded-2xl border border-slate-200 bg-surface p-6 text-center text-sm text-slate-600">
           {duplicateGroups.length === 0
             ? 'Nenhum registro duplicado. Tudo certo.'
             : `Nenhum duplicado corresponde a “${filter.keyword}”.`}
@@ -129,7 +129,7 @@ export default function DuplicatesReview() {
             return (
               <li
                 key={group.key}
-                className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+                className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-surface p-4 shadow-card">
                 <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                   <div className="min-w-0">
                     <p className="text-[15px] leading-snug font-semibold text-slate-900">{name}</p>
