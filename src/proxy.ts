@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
 import { sessionCookieOptions, verifySessionToken } from '@/helpers/jwt';
+import { consumeRateLimit, type RateLimitResult, type RateLimitRule } from '@/helpers/rate-limit';
 import { isCrossSiteWrite } from '@/helpers/request-origin';
 import { reconcileSession } from '@/helpers/session-access';
 
@@ -26,7 +27,8 @@ const PUBLIC_API_ROUTES = ['/api/v1/auth/session', '/api/v1/health'] as const;
 /**
  * Writes that must keep working while the "Usuários" tab is unreadable.
  * Error reports are exactly what an outage produces; refusing them would
- * blind the monitoring when it matters most. They change no data.
+ * blind the monitoring when it matters most. They change no data, and the
+ * route has its own limiter.
  */
 const FAIL_OPEN_WRITE_ROUTES = ['/api/v1/client-errors'] as const;
 
@@ -35,8 +37,50 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Seconds; the users-tab failure cache in user-access.ts lasts 15 s. */
 const ACCESS_RETRY_AFTER_SECONDS = '15';
 
+/**
+ * Abuse limits. Sized well above a person working fast (bulk actions are a
+ * single request) and well below a script.
+ *
+ *   login   → per IP: every attempt verifies a token and reads the users tab.
+ *   import  → per user: up to 500 rows per request.
+ *   archive → per user: closing a season snapshots and rewrites the sheet.
+ *   users   → per user: each call reaches Firebase and the sheet.
+ *   write   → per user: everything else that changes data.
+ */
+const RATE_LIMITS = {
+  login: { name: 'login', limit: 10, windowSeconds: 60 },
+  import: { name: 'import', limit: 10, windowSeconds: 600 },
+  archive: { name: 'archive', limit: 10, windowSeconds: 600 },
+  users: { name: 'users', limit: 30, windowSeconds: 600 },
+  write: { name: 'write', limit: 120, windowSeconds: 60 },
+} as const satisfies Record<string, RateLimitRule>;
+
 const matches = (pathname: string, routes: readonly string[]) =>
   routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+
+function writeRuleFor(pathname: string): RateLimitRule {
+  if (matches(pathname, ['/api/v1/sheet/import'])) return RATE_LIMITS.import;
+  if (matches(pathname, ['/api/v1/archive'])) return RATE_LIMITS.archive;
+  if (matches(pathname, ['/api/v1/users'])) return RATE_LIMITS.users;
+  return RATE_LIMITS.write;
+}
+
+/** On Vercel `x-real-ip` is set by the platform; elsewhere the first forwarded hop. */
+function clientIp(request: NextRequest): string {
+  const real = request.headers.get('x-real-ip')?.trim();
+  if (real) return real;
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return forwarded || 'unknown';
+}
+
+function tooManyRequests(result: RateLimitResult): NextResponse {
+  return NextResponse.json(
+    {
+      message: `Muitas tentativas seguidas. Aguarde ${result.retryAfterSeconds} s e tente de novo.`,
+    },
+    { status: 429, headers: { 'Retry-After': String(result.retryAfterSeconds) } }
+  );
+}
 
 function redirectToLogin(request: NextRequest, token: string | undefined): NextResponse {
   const { pathname, search } = request.nextUrl;
@@ -50,8 +94,8 @@ function redirectToLogin(request: NextRequest, token: string | undefined): NextR
 }
 
 /**
- * State-changing API calls re-check access against the sheet BEFORE reaching
- * the route handler, and fail closed:
+ * State-changing API calls are rate limited per user, then re-check access
+ * against the sheet BEFORE reaching the route handler, failing closed:
  *
  *   revoked    → 401 and the cookie is cleared (the client's session-expired
  *                listener sends the user to /login).
@@ -59,6 +103,7 @@ function redirectToLogin(request: NextRequest, token: string | undefined): NextR
  *                sheet is briefly unreadable; refusing a write is recoverable,
  *                a write by someone who lost access is not.
  *
+ * The limiter runs first so a flood is refused before it costs sheet reads.
  * Reads are left to the route handlers (requireAdmin → getAuthorisedClaims),
  * which still fall back to the signed claims, so an outage of the users tab
  * does not take the dashboard down.
@@ -70,6 +115,9 @@ async function guardApiWrite(
   const { pathname } = request.nextUrl;
   if (READ_METHODS.has(request.method.toUpperCase())) return null;
   if (matches(pathname, FAIL_OPEN_WRITE_ROUTES)) return null;
+
+  const limited = await consumeRateLimit(writeRuleFor(pathname), claims.sub);
+  if (!limited.allowed) return tooManyRequests(limited);
 
   const session = await reconcileSession(claims);
 
@@ -94,6 +142,12 @@ export async function proxy(request: NextRequest) {
 
   if (pathname.startsWith('/api/') && isCrossSiteWrite(request.method, request.headers)) {
     return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
+  }
+
+  // Before the public-route shortcut: login is public, and that is the point.
+  if (pathname === '/api/v1/auth/session' && request.method.toUpperCase() === 'POST') {
+    const limited = await consumeRateLimit(RATE_LIMITS.login, clientIp(request));
+    if (!limited.allowed) return tooManyRequests(limited);
   }
 
   if (matches(pathname, PUBLIC_API_ROUTES)) {

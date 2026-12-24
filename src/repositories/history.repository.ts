@@ -11,6 +11,8 @@ import {
   appendHistoryToFirestore,
   ensureSheetHistoryImported,
   readHistoryFromFirestore,
+  readHistoryPageFromFirestore,
+  type HistoryPage,
   type HistoryQuery,
 } from '@/repositories/history.firestore';
 import {
@@ -18,6 +20,8 @@ import {
   loadDocument,
   type SheetChange,
 } from '@/repositories/google.repository';
+
+export type { HistoryPage, HistoryQuery };
 
 /**
  * Append-only change log.
@@ -28,7 +32,8 @@ import {
  *     before, is copied over once on the first read and then left as it was
  *     (an archive; nothing writes to it anymore).
  *   • The "Histórico" tab otherwise (an environment without the service
- *     account), as before.
+ *     account), as before. That backend does not page: it answers one page
+ *     and no cursor.
  *
  * Tab column order is the contract with people reading the tab. Append new
  * columns at the end only.
@@ -182,10 +187,24 @@ export function recordHistory(entries: HistoryEntry[]): void {
   });
 }
 
-/** Newest first. `rowKey` narrows to one record. */
+/** Copies the old "Histórico" tab into Firestore the first time (see history.firestore). */
+function ensureImported(): Promise<void> {
+  return ensureSheetHistoryImported(() => readHistoryFromSheet({ limit: Number.MAX_SAFE_INTEGER }));
+}
+
+/** One page, newest first, with the cursor for the next one. */
+export async function readHistoryPage(params: HistoryQuery): Promise<HistoryPage> {
+  if (!usesFirestore()) {
+    return { entries: await readHistoryFromSheet(params), nextCursor: null };
+  }
+  await ensureImported();
+  return readHistoryPageFromFirestore(params);
+}
+
+/** Newest first. `rowKey` narrows to one record. First page only. */
 export async function readHistory(params: HistoryQuery): Promise<HistoryEntry[]> {
   if (!usesFirestore()) return readHistoryFromSheet(params);
-  await ensureSheetHistoryImported(() => readHistoryFromSheet({ limit: Number.MAX_SAFE_INTEGER }));
+  await ensureImported();
   return readHistoryFromFirestore(params);
 }
 

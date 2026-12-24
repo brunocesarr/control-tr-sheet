@@ -10,17 +10,23 @@ import {
   updateStatus,
 } from '@/repositories/google.repository';
 import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
+import { readSheetCached } from '@/repositories/sheet-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** GET /api/v1/sheet — full ITR list. */
+/**
+ * GET /api/v1/sheet — full ITR list.
+ *
+ * Served from the revision-checked cache when SHEET_CACHE_TTL_SECONDS is set
+ * (repositories/sheet-cache.ts); otherwise read from Google Sheets as before.
+ */
 export async function GET() {
   const guard = await requireAdmin();
   if (guard instanceof Response) return guard;
 
   try {
-    const rows = await getSheet();
+    const rows = await readSheetCached(getSheet);
     // First read of the day saves a backup after answering (see archive.repository).
     scheduleDailyBackup();
     return Response.json(rows, {

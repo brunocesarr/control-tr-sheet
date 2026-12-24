@@ -30,13 +30,17 @@ export class FirestoreError extends Error {
 export type FirestoreScalar = string | number | boolean | null | Date;
 export type FirestoreFields = Record<string, FirestoreScalar>;
 
+/** A query cursor position: a field value, or a document reference for `__name__`. */
+export type CursorValue = FirestoreScalar | { reference: string };
+
 type EncodedValue =
   | { stringValue: string }
   | { integerValue: string }
   | { doubleValue: number }
   | { booleanValue: boolean }
   | { nullValue: null }
-  | { timestampValue: string };
+  | { timestampValue: string }
+  | { referenceValue: string };
 
 export interface FirestoreDocument {
   name: string;
@@ -51,6 +55,13 @@ export function encodeValue(value: FirestoreScalar): EncodedValue {
     return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
   }
   return { stringValue: value };
+}
+
+function encodeCursorValue(value: CursorValue): EncodedValue {
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return { referenceValue: value.reference };
+  }
+  return encodeValue(value);
 }
 
 export function encodeFields(fields: FirestoreFields): Record<string, EncodedValue> {
@@ -73,6 +84,21 @@ export function decodeValue(value: unknown): string | number | boolean | null {
 
 const databasePath = () =>
   `projects/${encodeURIComponent(clientEnv.firebaseProjectId)}/databases/(default)/documents`;
+
+/** Full resource name of a document, as used by references and cursors. */
+export function documentName(collection: string, id: string): string {
+  return `${databasePath()}/${collection}/${encodeURIComponent(id)}`;
+}
+
+/** The id (last path segment) of a document returned by the API. */
+export function documentId(document: FirestoreDocument): string {
+  const last = document.name.split('/').pop() ?? '';
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
 
 const API = 'https://firestore.googleapis.com/v1';
 
@@ -119,7 +145,7 @@ export async function setDocuments(
   for (let start = 0; start < documents.length; start += MAX_WRITES_PER_COMMIT) {
     const writes = documents.slice(start, start + MAX_WRITES_PER_COMMIT).map((document) => ({
       update: {
-        name: `${databasePath()}/${collection}/${encodeURIComponent(document.id)}`,
+        name: documentName(collection, document.id),
         fields: encodeFields(document.fields),
       },
     }));
@@ -132,7 +158,7 @@ export async function deleteDocuments(collection: string, ids: readonly string[]
   for (let start = 0; start < ids.length; start += MAX_WRITES_PER_COMMIT) {
     const writes = ids
       .slice(start, start + MAX_WRITES_PER_COMMIT)
-      .map((id) => ({ delete: `${databasePath()}/${collection}/${encodeURIComponent(id)}` }));
+      .map((id) => ({ delete: documentName(collection, id) }));
     await call(`${databasePath()}:commit`, { method: 'POST', body: { writes } });
   }
 }
@@ -142,10 +168,15 @@ export async function getDocument(
   id: string
 ): Promise<FirestoreDocument | null> {
   return call<FirestoreDocument>(
-    `${databasePath()}/${collection}/${encodeURIComponent(id)}`,
+    documentName(collection, id),
     { method: 'GET' },
     { allowNotFound: true }
   );
+}
+
+export interface OrderBy {
+  field: string;
+  direction: 'ASCENDING' | 'DESCENDING';
 }
 
 export interface QueryOptions {
@@ -156,18 +187,35 @@ export interface QueryOptions {
    * composite index.
    */
   range?: { field: string; from?: Date; to?: Date };
-  orderBy?: { field: string; direction: 'ASCENDING' | 'DESCENDING' };
+  /**
+   * One ordering, or several (e.g. a field then `__name__` as a tie-breaker,
+   * which the single-field index already covers).
+   */
+  orderBy?: OrderBy | readonly OrderBy[];
+  /**
+   * Resume strictly after this position: one value per orderBy entry, in the
+   * same order. Use `{ reference }` for `__name__`.
+   */
+  startAfter?: readonly CursorValue[];
   limit: number;
+}
+
+const isOrderList = (value: OrderBy | readonly OrderBy[]): value is readonly OrderBy[] =>
+  Array.isArray(value);
+
+function toOrderList(orderBy: QueryOptions['orderBy']): readonly OrderBy[] {
+  if (!orderBy) return [];
+  return isOrderList(orderBy) ? orderBy : [orderBy];
 }
 
 /**
  * Runs a query on one collection. Equality filters on a single field need no
  * index; combining a filter with orderBy on another field needs a composite
- * index, so callers sort those results themselves instead.
+ * index (firestore.indexes.json).
  */
 export async function queryDocuments(
   collection: string,
-  { where, range, orderBy, limit }: QueryOptions
+  { where, range, orderBy, startAfter, limit }: QueryOptions
 ): Promise<FirestoreDocument[]> {
   const filters: Record<string, unknown>[] = Object.entries(where ?? {}).map(([field, value]) => ({
     fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: encodeValue(value) },
@@ -198,10 +246,17 @@ export async function queryDocuments(
   if (filters.length > 1) {
     structuredQuery.where = { compositeFilter: { op: 'AND', filters } };
   }
-  if (orderBy) {
-    structuredQuery.orderBy = [
-      { field: { fieldPath: orderBy.field }, direction: orderBy.direction },
-    ];
+
+  const orders = toOrderList(orderBy);
+  if (orders.length > 0) {
+    structuredQuery.orderBy = orders.map((order) => ({
+      field: { fieldPath: order.field },
+      direction: order.direction,
+    }));
+  }
+  if (startAfter && startAfter.length > 0) {
+    // before: false → the position just AFTER these values.
+    structuredQuery.startAt = { values: startAfter.map(encodeCursorValue), before: false };
   }
 
   const results =
