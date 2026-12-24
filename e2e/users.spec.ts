@@ -99,4 +99,19 @@ test.describe('users', () => {
     expect(writes).toEqual([{ method: 'PATCH', body: { email: 'bia@e2e.test', active: false } }]);
     await expect(page.getByRole('main').getByText('Bloqueado', { exact: true })).toBeVisible();
   });
+
+  test('summarises access and filters the list', async ({ page, sheet }) => {
+    void sheet;
+    await fakeUsers(page);
+    await page.goto('/users');
+    const main = page.getByRole('main');
+    await expect(main.getByText('Bia', { exact: true })).toBeVisible();
+
+    await main.getByRole('searchbox', { name: 'Buscar por nome ou e-mail' }).fill('bia');
+    await expect(main.getByText('Ana Teste', { exact: true })).toHaveCount(0);
+    await main.getByRole('button', { name: 'Limpar busca' }).click();
+
+    await main.getByRole('radio', { name: 'Sem acesso' }).click();
+    await expect(main.getByText('Ninguém encontrado com esse filtro.')).toBeVisible();
+  });
 });

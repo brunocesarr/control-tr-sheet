@@ -12,7 +12,7 @@ export default function UsersPage() {
     <QueryProvider>
       <main className="flex min-h-full flex-col bg-slate-50">
         <Navbar eyebrow="Administração">Usuários</Navbar>
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-4 pb-10 sm:px-6 sm:pt-6">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-10 sm:px-6 sm:pt-6">
           <UsersManager />
         </div>
       </main>
