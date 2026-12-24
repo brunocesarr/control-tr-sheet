@@ -6,6 +6,7 @@ import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
 import { getAuthorisedClaims, jsonError } from '@/helpers/auth.server';
 import { verifyFirebaseIdToken } from '@/helpers/firebase-token';
 import { expiredSessionCookieOptions, sessionCookieOptions, signSessionToken } from '@/helpers/jwt';
+import { sessionRoleFromAccess, sessionRoleOfClaims } from '@/helpers/roles';
 import { fetchUserAccess } from '@/helpers/user-access';
 
 export const runtime = 'nodejs';
@@ -19,10 +20,10 @@ const ACCESS_DENIED_MESSAGE = 'Seu acesso ao painel não está liberado. Fale co
 /**
  * GET /api/v1/auth/session
  *
- * Reports whether the httpOnly cookie is valid, for whom, and until when. The
- * browser cannot read the cookie itself, and this is what AuthProvider builds
- * the signed-in user from, so page loads need no call to Firebase. Returns no
- * secrets.
+ * Reports whether the httpOnly cookie is valid, for whom, with which role,
+ * and until when. The browser cannot read the cookie itself, and this is what
+ * AuthProvider builds the signed-in user from, so page loads need no call to
+ * Firebase. Returns no secrets.
  *
  * The role is reconciled with the "Usuários" tab (getAuthorisedClaims), so
  * the UI sees a role change within ~1 minute, and a removed or blocked user is
@@ -41,6 +42,7 @@ export async function GET() {
       email: claims.email ?? '',
       name: claims.name ?? '',
       isAdmin: claims.isAdmin,
+      role: sessionRoleOfClaims(claims),
       expiresAt: claims.exp ? new Date(claims.exp * 1000).toISOString() : undefined,
     },
     { headers: NO_STORE }
@@ -79,10 +81,12 @@ export async function POST(request: Request) {
     }
     if (!access.active) return jsonError(ACCESS_DENIED_MESSAGE, 403);
 
+    const role = sessionRoleFromAccess(access);
     const { token, expiresAt } = await signSessionToken({
       userId: identity.uid,
       sessionId: randomUUID(),
       isAdmin: access.isAdmin,
+      role,
       email: identity.email,
       name: identity.name,
     });
@@ -98,6 +102,7 @@ export async function POST(request: Request) {
           email: identity.email,
         },
         isAdmin: access.isAdmin,
+        role,
         expiresAt: expiresAt.toISOString(),
       },
       { headers: NO_STORE }

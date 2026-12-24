@@ -19,7 +19,12 @@ import {
   validateName,
   validatePassword,
 } from '@/helpers/validators';
-import type { CreateUserInput, UpdateUserInput, UsersResponse } from '@/interfaces/users';
+import type {
+  AssignableRole,
+  CreateUserInput,
+  UpdateUserInput,
+  UsersResponse,
+} from '@/interfaces/users';
 import {
   deleteUserRecords,
   readUserRecords,
@@ -47,7 +52,9 @@ export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
-const isRole = (value: unknown): value is 'admin' | 'user' => value === 'admin' || value === 'user';
+const ROLES: readonly AssignableRole[] = ['admin', 'operator', 'user'];
+const isRole = (value: unknown): value is AssignableRole =>
+  typeof value === 'string' && (ROLES as readonly string[]).includes(value);
 
 async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   const body = (await request.json().catch(() => null)) as unknown;

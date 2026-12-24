@@ -4,6 +4,7 @@ import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
 import { sessionCookieOptions, verifySessionToken } from '@/helpers/jwt';
 import { consumeRateLimit, type RateLimitResult, type RateLimitRule } from '@/helpers/rate-limit';
 import { isCrossSiteWrite } from '@/helpers/request-origin';
+import { canOperate, sessionRoleOfClaims } from '@/helpers/roles';
 import { reconcileSession } from '@/helpers/session-access';
 
 /** Require a valid session. */
@@ -16,8 +17,11 @@ const AUTHENTICATED_ROUTES = [
   '/profile',
 ] as const;
 
+/** Require a valid session AND the operator or admin role. */
+const OPERATOR_ROUTES = ['/home', '/registros', '/history'] as const;
+
 /** Require a valid session AND the admin role. */
-const ADMIN_ONLY_ROUTES = ['/home', '/registros', '/history', '/users', '/arquivo'] as const;
+const ADMIN_ONLY_ROUTES = ['/users', '/arquivo'] as const;
 
 /** Redirect away if already signed in. */
 const GUEST_ONLY_ROUTES = ['/login'] as const;
@@ -57,6 +61,10 @@ const RATE_LIMITS = {
 
 const matches = (pathname: string, routes: readonly string[]) =>
   routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+
+/** Where a signed-in person lands: the overview if they may see it, else the profile. */
+const homeFor = (claims: Parameters<typeof sessionRoleOfClaims>[0]) =>
+  canOperate(sessionRoleOfClaims(claims)) ? '/home' : '/profile';
 
 function writeRuleFor(pathname: string): RateLimitRule {
   if (matches(pathname, ['/api/v1/sheet/import'])) return RATE_LIMITS.import;
@@ -103,10 +111,7 @@ function redirectToLogin(request: NextRequest, token: string | undefined): NextR
  *                sheet is briefly unreadable; refusing a write is recoverable,
  *                a write by someone who lost access is not.
  *
- * The limiter runs first so a flood is refused before it costs sheet reads.
- * Reads are left to the route handlers (requireAdmin → getAuthorisedClaims),
- * which still fall back to the signed claims, so an outage of the users tab
- * does not take the dashboard down.
+ * Role checks stay in the route handlers (requireAdmin / requireOperator).
  */
 async function guardApiWrite(
   request: NextRequest,
@@ -176,7 +181,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (claims && matches(pathname, GUEST_ONLY_ROUTES)) {
-    return NextResponse.redirect(new URL(claims.isAdmin ? '/home' : '/profile', request.url));
+    return NextResponse.redirect(new URL(homeFor(claims), request.url));
   }
 
   if (matches(pathname, AUTHENTICATED_ROUTES)) {
@@ -188,10 +193,14 @@ export async function proxy(request: NextRequest) {
     const session = await reconcileSession(claims);
     if (session.state === 'revoked') return redirectToLogin(request, token);
 
-    const response =
-      matches(pathname, ADMIN_ONLY_ROUTES) && !session.claims.isAdmin
-        ? NextResponse.redirect(new URL('/profile', request.url))
-        : NextResponse.next();
+    const role = sessionRoleOfClaims(session.claims);
+    const refused =
+      (matches(pathname, ADMIN_ONLY_ROUTES) && role !== 'admin') ||
+      (matches(pathname, OPERATOR_ROUTES) && !canOperate(role));
+
+    const response = refused
+      ? NextResponse.redirect(new URL(homeFor(session.claims), request.url))
+      : NextResponse.next();
 
     if (session.state === 'updated') {
       response.cookies.set(

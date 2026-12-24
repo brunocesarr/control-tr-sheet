@@ -2,6 +2,7 @@ import 'server-only';
 
 import { fetchUserAccess } from '@/helpers/user-access';
 import { signSessionToken, type SessionClaims } from '@/helpers/jwt';
+import { sessionRoleFromAccess, sessionRoleOfClaims } from '@/helpers/roles';
 
 /**
  * Reconciles verified session claims with the user's CURRENT access in the
@@ -15,9 +16,9 @@ import { signSessionToken, type SessionClaims } from '@/helpers/jwt';
  *                blocked a minute ago would still look active. Callers that
  *                WRITE must refuse this state — proxy.ts answers 503 for
  *                every state-changing /api/v1 request.
- *   updated    → role changed: use the new claims and re-issue the cookie.
- *                The new token keeps the ORIGINAL expiry, so a role change
- *                never extends a session.
+ *   updated    → role changed (admin, operator or user): use the new claims
+ *                and re-issue the cookie. The new token keeps the ORIGINAL
+ *                expiry, so a role change never extends a session.
  *   revoked    → e-mail removed or marked inactive: treat as signed out.
  */
 export type ReconciledSession =
@@ -31,12 +32,15 @@ export async function reconcileSession(claims: SessionClaims): Promise<Reconcile
 
   if (access === 'unknown') return { state: 'unverified', claims };
   if (!access.active) return { state: 'revoked' };
-  if (access.isAdmin === claims.isAdmin) return { state: 'unchanged', claims };
+
+  const role = sessionRoleFromAccess(access);
+  if (role === sessionRoleOfClaims(claims)) return { state: 'unchanged', claims };
 
   const { token, expiresAt } = await signSessionToken({
     userId: claims.sub,
     sessionId: claims.sessionId,
     isAdmin: access.isAdmin,
+    role,
     email: claims.email,
     name: claims.name,
     expiresAt: claims.exp ? new Date(claims.exp * 1000) : undefined,
@@ -44,7 +48,7 @@ export async function reconcileSession(claims: SessionClaims): Promise<Reconcile
 
   return {
     state: 'updated',
-    claims: { ...claims, isAdmin: access.isAdmin },
+    claims: { ...claims, isAdmin: access.isAdmin, role },
     token,
     expiresAt,
   };

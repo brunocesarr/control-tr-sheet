@@ -12,6 +12,7 @@ import { invalidateDocumentCache, loadDocument } from '@/repositories/google.rep
  *
  *   E-mail            | Nome  | Papel          | Ativo
  *   fulano@gmail.com  | Fulano| Usuário        | Sim
+ *   beltrano@x.com    |       | Operador       | Sim
  *   ciclano@empresa…  |       | Administrador  | Sim
  *
  * The e-mail is the key: it is what the person types to sign in, and what
@@ -78,8 +79,15 @@ export async function readUserRecords(): Promise<UserRecord[]> {
 
 // ── Writes (the "Usuários" screen) ──────────────────────────────────────────
 
-/** What the screen writes, so the tab stays readable by people. */
-export const ROLE_LABELS = { admin: 'Administrador', user: 'Usuário' } as const;
+/**
+ * What the screen writes, so the tab stays readable by people. Each label is
+ * recognised back by user-access.ts (isAdminCell / isOperatorCell).
+ */
+export const ROLE_LABELS = {
+  admin: 'Administrador',
+  operator: 'Operador',
+  user: 'Usuário',
+} as const;
 export const ACTIVE_LABELS = { yes: 'Sim', no: 'Não' } as const;
 
 export interface UserRecordPatch {

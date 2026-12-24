@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/helpers/auth.server';
+import { requireOperator } from '@/helpers/auth.server';
 import { decodeHistoryCursor } from '@/helpers/history-cursor';
 import { ROW_KEY_PATTERN } from '@/helpers/row-identity';
 import { readHistoryPage } from '@/repositories/history.repository';
@@ -13,6 +13,7 @@ const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/v1/history?limit=300&rowKey=abcd1234&from=2026-12-01&to=2026-12-31&cursor=…
+ * Admins and operators.
  *
  * Newest first. `rowKey` narrows to one record's changes; `from`/`to` are
  * Brasília dates, both included.
@@ -22,7 +23,7 @@ const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  * it back as `cursor` with the same filters.
  */
 export async function GET(request: Request) {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   const params = new URL(request.url).searchParams;

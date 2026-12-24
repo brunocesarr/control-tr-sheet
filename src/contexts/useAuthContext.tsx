@@ -13,6 +13,11 @@ import {
 } from 'react';
 
 import { FriendlyAuthError, rethrowTranslated } from '@/helpers/firebase-errors';
+import {
+  canOperate as roleCanOperate,
+  sessionRoleOfClaims,
+  type SessionRole,
+} from '@/helpers/roles';
 import { readSearchParam } from '@/hooks/useSearchParam';
 
 /**
@@ -27,6 +32,9 @@ import { readSearchParam } from '@/hooks/useSearchParam';
  *
  * Every method translates Firebase errors before re-throwing, so consumers
  * can render `error.message` directly.
+ *
+ * The role here drives what the UI offers. It is a convenience, not a
+ * permission: every route checks the role again on the server.
  */
 
 const SESSION_ENDPOINT = '/api/v1/auth/session';
@@ -63,12 +71,14 @@ interface ServerSessionState {
   email?: string;
   name?: string;
   isAdmin?: boolean;
+  role?: string;
   expiresAt?: string;
 }
 
 interface SignedIn {
   user: AppUser;
   isAdmin: boolean;
+  role: SessionRole;
 }
 
 /** Reads the httpOnly cookie's claims through the server. Never throws. */
@@ -91,6 +101,7 @@ function fromServerSession(session: ServerSessionState): SignedIn | null {
   return {
     user: { id: session.userId, name: session.name ?? '', email: session.email ?? '' },
     isAdmin: session.isAdmin === true,
+    role: sessionRoleOfClaims(session),
   };
 }
 
@@ -126,21 +137,33 @@ async function exchangeToken(firebaseUser: User, forceRefresh = false): Promise<
   const payload = (await response.json().catch(() => ({}))) as {
     message?: string;
     isAdmin?: boolean;
+    role?: string;
     user?: AppUser;
   };
   if (!response.ok || !payload.user) {
-    // 403 (no access) and 503 (sheet unreadable) carry a message written for
-    // the user; anything else is an internal failure.
-    const readable = (response.status === 403 || response.status === 503) && payload.message;
+    // 403 (no access), 429 (too many attempts) and 503 (sheet unreadable)
+    // carry a message written for the user; anything else is an internal
+    // failure.
+    const readable =
+      (response.status === 403 || response.status === 429 || response.status === 503) &&
+      payload.message;
     throw new FriendlyAuthError(readable || 'Não foi possível iniciar a sessão.');
   }
-  return { user: payload.user, isAdmin: payload.isAdmin === true };
+  return {
+    user: payload.user,
+    isAdmin: payload.isAdmin === true,
+    role: sessionRoleOfClaims(payload),
+  };
 }
 
 export interface AuthContextValue {
   isLoading: boolean;
   loggedInUser: AppUser | null;
   isAdmin: boolean;
+  /** 'admin' | 'operator' | 'user', or null when signed out. */
+  role: SessionRole | null;
+  /** May use the overview, the list and the history (admin or operator). */
+  canOperate: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   updateName: (name: string) => Promise<void>;
@@ -159,6 +182,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   const loggedInUser = signedIn?.user ?? null;
   const isAdmin = signedIn?.isAdmin ?? false;
+  const role = signedIn?.role ?? null;
+  const canOperate = roleCanOperate(role);
 
   const clearServerSession = useCallback(async () => {
     await fetch(SESSION_ENDPOINT, { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
@@ -297,12 +322,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [loggedInUser, signOutEverywhere, router]);
 
   /** Only same-origin absolute paths are honoured — blocks open redirects. */
-  const resolveRedirect = useCallback((admin: boolean): string => {
+  const resolveRedirect = useCallback((operates: boolean): string => {
     // Read at call time instead of via useSearchParams(), which would force
     // every page under this provider to bail out of prerendering.
     const requested = readSearchParam('redirectTo');
     if (requested?.startsWith('/') && !requested.startsWith('//')) return requested;
-    return admin ? '/home' : '/profile';
+    return operates ? '/home' : '/profile';
   }, []);
 
   const login = useCallback(
@@ -321,7 +346,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         setSignedIn(next);
-        router.replace(resolveRedirect(next.isAdmin));
+        router.replace(resolveRedirect(roleCanOperate(next.role)));
       } catch (error) {
         rethrowTranslated(error, 'Não foi possível entrar. Tente novamente.');
       }
@@ -390,13 +415,26 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       loggedInUser,
       isAdmin,
+      role,
+      canOperate,
       login,
       logout,
       updateName,
       updatePassword,
       refreshSession,
     }),
-    [isLoading, loggedInUser, isAdmin, login, logout, updateName, updatePassword, refreshSession]
+    [
+      isLoading,
+      loggedInUser,
+      isAdmin,
+      role,
+      canOperate,
+      login,
+      logout,
+      updateName,
+      updatePassword,
+      refreshSession,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

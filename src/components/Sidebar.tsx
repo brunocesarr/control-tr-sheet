@@ -28,8 +28,11 @@ import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
 const EXPANDED_WIDTH = 264;
 const COLLAPSED_WIDTH = 76;
 
+const OPERATORS_ONLY = 'Disponível para operadores e administradores';
+const ADMINS_ONLY = 'Disponível apenas para administradores';
+
 export default function Sidebar() {
-  const { logout, loggedInUser, isAdmin, refreshSession } = useContext(AuthContext);
+  const { logout, loggedInUser, isAdmin, canOperate, refreshSession } = useContext(AuthContext);
   const { collapsed, toggleCollapsed, mobileOpen, setMobileOpen } = useSidebar();
 
   const [openConfirmModal, setOpenConfirmModal] = useState(false);
@@ -68,22 +71,22 @@ export default function Sidebar() {
           href: '/home',
           label: 'Visão geral',
           icon: MdDashboard,
-          disabled: !isAdmin,
-          disabledReason: 'Disponível apenas para administradores',
+          disabled: !canOperate,
+          disabledReason: OPERATORS_ONLY,
         },
         {
           href: '/registros',
           label: 'Registros',
           icon: MdTableChart,
-          disabled: !isAdmin,
-          disabledReason: 'Disponível apenas para administradores',
+          disabled: !canOperate,
+          disabledReason: OPERATORS_ONLY,
         },
         {
           href: '/history',
           label: 'Histórico',
           icon: MdHistory,
-          disabled: !isAdmin,
-          disabledReason: 'Disponível apenas para administradores',
+          disabled: !canOperate,
+          disabledReason: OPERATORS_ONLY,
         },
       ],
     },
@@ -95,14 +98,14 @@ export default function Sidebar() {
           label: 'Usuários',
           icon: MdGroup,
           disabled: !isAdmin,
-          disabledReason: 'Disponível apenas para administradores',
+          disabledReason: ADMINS_ONLY,
         },
         {
           href: '/arquivo',
           label: 'Temporadas e cópias',
           icon: MdArchive,
           disabled: !isAdmin,
-          disabledReason: 'Disponível apenas para administradores',
+          disabledReason: ADMINS_ONLY,
         },
       ],
     },

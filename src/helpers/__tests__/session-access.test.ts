@@ -51,6 +51,13 @@ describe('reconcileSession', () => {
     expect(mocks.signSessionToken).not.toHaveBeenCalled();
   });
 
+  it('treats a token without a role claim as its isAdmin flag says', async () => {
+    const user: SessionClaims = { ...claims, isAdmin: false };
+    mocks.fetchUserAccess.mockResolvedValue({ active: true, isAdmin: false, role: 'user' });
+
+    expect(await reconcileSession(user)).toEqual({ state: 'unchanged', claims: user });
+  });
+
   it('re-issues the token with the original expiry when the role changed', async () => {
     const expiresAt = new Date(EXP * 1000);
     mocks.fetchUserAccess.mockResolvedValue({ active: true, isAdmin: false, role: 'user' });
@@ -62,15 +69,34 @@ describe('reconcileSession', () => {
       userId: 'uid-1',
       sessionId: 'session-1',
       isAdmin: false,
+      role: 'user',
       email: 'ana@example.com',
       name: 'Ana',
       expiresAt,
     });
     expect(session).toEqual({
       state: 'updated',
-      claims: { ...claims, isAdmin: false },
+      claims: { ...claims, isAdmin: false, role: 'user' },
       token: 'new-token',
       expiresAt,
+    });
+  });
+
+  it('re-issues the token when a user becomes an operator', async () => {
+    const expiresAt = new Date(EXP * 1000);
+    const user: SessionClaims = { ...claims, isAdmin: false, role: 'user' };
+    mocks.fetchUserAccess.mockResolvedValue({ active: true, isAdmin: false, role: 'operator' });
+    mocks.signSessionToken.mockResolvedValue({ token: 'op-token', expiresAt });
+
+    const session = await reconcileSession(user);
+
+    expect(mocks.signSessionToken).toHaveBeenCalledWith(
+      expect.objectContaining({ isAdmin: false, role: 'operator' })
+    );
+    expect(session).toMatchObject({
+      state: 'updated',
+      claims: { isAdmin: false, role: 'operator' },
+      token: 'op-token',
     });
   });
 });

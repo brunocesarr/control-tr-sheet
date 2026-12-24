@@ -1,5 +1,5 @@
 import type { FirebaseAccount } from '@/helpers/firebase-admin';
-import { isAdminCell, resolveAccess } from '@/helpers/user-access';
+import { isAdminCell, isOperatorCell, resolveAccess } from '@/helpers/user-access';
 import type { ManagedRole, ManagedUser, UpdateUserInput } from '@/interfaces/users';
 import type { UserRecord } from '@/repositories/users.repository';
 
@@ -8,7 +8,7 @@ import type { UserRecord } from '@/repositories/users.repository';
  * can be tested without Firebase or a spreadsheet.
  */
 
-const ROLE_ORDER: Record<ManagedRole, number> = { owner: 0, admin: 1, user: 2 };
+const ROLE_ORDER: Record<ManagedRole, number> = { owner: 0, admin: 1, operator: 2, user: 3 };
 
 /**
  * One entry per e-mail found in the tab, in Firebase or in OWNER_EMAILS.
@@ -37,7 +37,9 @@ export function mergeDirectory(
         ? 'owner'
         : rows.some((row) => isAdminCell(row.role))
           ? 'admin'
-          : 'user';
+          : rows.some((row) => isOperatorCell(row.role))
+            ? 'operator'
+            : 'user';
       return {
         email,
         name: rows.find((row) => row.name)?.name || account?.name || '',
@@ -62,8 +64,9 @@ export function mergeDirectory(
  * Why `actor` may not make `change` to `target`, or null when allowed.
  *
  *   • Owners are managed through OWNER_EMAILS only.
- *   • Nobody blocks, removes or demotes themselves here: a slip would lock
- *     the only admin out. Their own name and password live in the profile.
+ *   • Nobody blocks, removes or demotes themselves here (to operator or
+ *     user): a slip would lock the only admin out. Their own name and
+ *     password live in the profile.
  */
 export function refuseChange(
   actorEmail: string,

@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/helpers/auth.server';
+import { requireOperator } from '@/helpers/auth.server';
 import { readSheetRevision } from '@/repositories/sheet-cache';
 
 export const runtime = 'nodejs';
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
 /**
- * GET /api/v1/sheet/revision → { enabled, revision }
+ * GET /api/v1/sheet/revision → { enabled, revision }. Admins and operators.
  *
  * The sheet's write revision (helpers/write-lock.ts): one Redis GET, no
  * Google Sheets call. The dashboard polls it and refetches the full list only
@@ -19,7 +19,7 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
  *                    would be reported as a client error every 30 s.
  */
 export async function GET() {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   try {

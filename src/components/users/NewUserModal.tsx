@@ -10,7 +10,7 @@ import PasswordField from '@/components/users/PasswordField';
 import { generatePassword } from '@/helpers/password';
 import { validateEmail, validateName, validatePassword } from '@/helpers/validators';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import type { CreateUserInput } from '@/interfaces/users';
+import type { AssignableRole, CreateUserInput } from '@/interfaces/users';
 
 interface NewUserModalProps {
   open: boolean;
@@ -20,8 +20,9 @@ interface NewUserModalProps {
 
 const ROLE_OPTIONS = [
   { value: 'user', label: 'Usuário', hint: 'Só o próprio perfil' },
-  { value: 'admin', label: 'Administrador', hint: 'Painel, histórico e usuários' },
-] as const;
+  { value: 'operator', label: 'Operador', hint: 'Marca entregas e observações' },
+  { value: 'admin', label: 'Administrador', hint: 'Tudo, inclusive usuários' },
+] as const satisfies readonly { value: AssignableRole; label: string; hint: string }[];
 
 /**
  * Creates the Firebase account and the row in "Usuários" in one go, then
@@ -33,7 +34,7 @@ export default function NewUserModal({ open, onClose, onCreate }: NewUserModalPr
   const finePointer = useMediaQuery('(pointer: fine)');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<'user' | 'admin'>('user');
+  const [role, setRole] = useState<AssignableRole>('user');
   const [password, setPassword] = useState(() => generatePassword());
   const [touched, setTouched] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -111,7 +112,7 @@ export default function NewUserModal({ open, onClose, onCreate }: NewUserModalPr
 
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1.5 text-xs font-semibold text-slate-700">Papel</legend>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {ROLE_OPTIONS.map((option) => (
                 <label
                   key={option.value}

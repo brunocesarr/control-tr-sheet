@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/helpers/auth.server';
+import { requireAdmin, requireOperator } from '@/helpers/auth.server';
 import { scheduleDailyBackup } from '@/repositories/archive.repository';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { normaliseNewRecord, validateNewRecord } from '@/helpers/new-record';
@@ -11,18 +11,19 @@ import {
 } from '@/repositories/google.repository';
 import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
 import { readSheetCached } from '@/repositories/sheet-cache';
+import { moveToTrash, trashAvailable } from '@/repositories/trash.firestore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/v1/sheet — full ITR list.
+ * GET /api/v1/sheet — full ITR list. Admins and operators.
  *
  * Served from the revision-checked cache when SHEET_CACHE_TTL_SECONDS is set
  * (repositories/sheet-cache.ts); otherwise read from Google Sheets as before.
  */
 export async function GET() {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   try {
@@ -39,9 +40,12 @@ export async function GET() {
   }
 }
 
-/** PATCH /api/v1/sheet — toggle one row. Body: { cellRange, rowKey, hasDone } */
+/**
+ * PATCH /api/v1/sheet — toggle one row. Admins and operators.
+ * Body: { cellRange, rowKey, hasDone }
+ */
 export async function PATCH(request: Request) {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   try {
@@ -73,7 +77,7 @@ export async function PATCH(request: Request) {
 }
 
 /**
- * POST /api/v1/sheet — adds a record.
+ * POST /api/v1/sheet — adds a record. Admin only.
  * Body: { cpf, name, cib?, imovelRural?, observations?, hasDone? }
  *
  * Validated with the same rules as the form (helpers/new-record). A record
@@ -114,8 +118,13 @@ export async function POST(request: Request) {
 }
 
 /**
- * DELETE /api/v1/sheet — deletes one record's row.
+ * DELETE /api/v1/sheet — deletes one record's row. Admin only.
  * Body: { cellRange, rowKey }, as for a status change.
+ *
+ * With Firestore configured, the whole row (imóvel and observações included,
+ * which the history does not keep) goes to the trash for 30 days first
+ * (repositories/trash.firestore.ts). `trashed` in the answer says whether it
+ * did; the deletion itself never depends on it.
  */
 export async function DELETE(request: Request) {
   const guard = await requireAdmin();
@@ -127,9 +136,33 @@ export async function DELETE(request: Request) {
   }
 
   try {
+    // The full row as it is right now. One extra read, on a rare action.
+    // No match means the row moved: deleteRecord refuses it below with 409.
+    const snapshot = trashAvailable()
+      ? (await getSheet()).find(
+          (row) => row.cellRange === body.cellRange && row.rowKey === body.rowKey
+        )
+      : undefined;
+
     const change = await deleteRecord({ cellRange: body.cellRange, rowKey: body.rowKey });
     recordHistory(toHistoryEntries(guard, 'Exclusão', [change]));
-    return Response.json({ cellRange: body.cellRange, deleted: true });
+
+    let trashed = false;
+    if (snapshot) {
+      try {
+        await moveToTrash(snapshot, {
+          deletedBy: guard.name?.trim() || '—',
+          deletedByEmail: guard.email?.trim() || '',
+          rowNumber: change.row,
+        });
+        trashed = true;
+      } catch (error) {
+        // The row is gone already; it is still in the daily backup.
+        console.error('[api/v1/sheet] DELETE: could not keep the record in the trash', error);
+      }
+    }
+
+    return Response.json({ cellRange: body.cellRange, deleted: true, trashed });
   } catch (error) {
     console.error('[api/v1/sheet] DELETE failed', error);
     return writeErrorResponse(error, 'Não foi possível excluir o registro.');
