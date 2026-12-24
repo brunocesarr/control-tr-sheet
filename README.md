@@ -38,7 +38,7 @@ e controle de acesso por função.
 - 📄 Paginação com tamanho de página configurável e persistido
 - 🇧🇷 Interface em português, com validação de CPF por dígito verificador
 - 🛡️ Gravação recusada se a linha da planilha mudou (inserções/ordenação feitas direto no Sheets)
-- 🕓 Histórico de alterações (aba "Histórico" na planilha + página `/history`)
+- 🕓 Histórico de alterações (Firestore + página `/history`; veja `docs/decisoes/0003-historico-no-firestore.md`)
 - ↩️ "Desfazer" nas edições do dia a dia e confirmação nas ações destrutivas
 - 🏡 Agrupamento por produtor (CPF com vários imóveis), com seleção de todos
 - 📅 Data da entrega (coluna opcional `DATA ENTREGA`), ritmo da temporada e prazo com alerta
@@ -184,30 +184,30 @@ aceitar tokens inseguros.
 Consulte [`.env.example`](./.env.example) para a lista completa e comentada
 (com valores padrão e como gerar cada segredo).
 
-| Variável                                  | Escopo   | Obrigatória | Na Vercel                  | Descrição                                                                       |
-| ----------------------------------------- | -------- | :---------: | -------------------------- | ------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`            | browser  |     ✅      | Dev · Preview · Prod       | `apiKey` do app web no Firebase (pública por natureza)                          |
-| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`        | browser  |     ✅      | Dev · Preview · Prod       | `authDomain` do app web no Firebase                                             |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`         | browser  |     ✅      | Dev · Preview · Prod       | `projectId` do Firebase; também valida o ID token no servidor                   |
-| `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ⬜      | —                          | URL absoluta da app para chamadas do servidor (padrão `VERCEL_URL` / localhost) |
-| `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      | —                          | Sufixo das chaves do localStorage por ambiente                                  |
-| `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      | Preview · Prod (🔒 Secret) | Chave de obfuscação do localStorage (padrão `control-tr-sheet`)                 |
-| `NEXT_PUBLIC_SEASON_DEADLINE`             | browser  |     ⬜      | —                          | Prazo da temporada (`AAAA-MM-DD`): contagem regressiva e alerta no painel       |
-| `JWT_SECRET`                              | servidor |     ✅      | Dev · Preview · Prod       | Assina o cookie de sessão (HS256, ≥ 32 caracteres)                              |
-| `SESSION_TTL_SECONDS`                     | servidor |     ⬜      | —                          | Duração da sessão (padrão `3600`)                                               |
-| `OWNER_EMAILS`                            | servidor |     ⬜      | Dev · Preview · Prod       | E-mails dos donos (dev), separados por vírgula: sempre admin                    |
-| `FIREBASE_CLIENT_EMAIL`                   | servidor |     ⬜      | Preview · Prod (🔒 Secret) | `client_email` da service account do Firebase Admin (tela Usuários)             |
-| `FIREBASE_PRIVATE_KEY`                    | servidor |     ⬜      | Preview · Prod (🔒 Secret) | `private_key` da mesma service account (`\n` literais)                          |
-| `GOOGLE_SHEET_USERS_TAB_NAME`             | servidor |     ⬜      | —                          | Aba de usuários com acesso (padrão `Usuários`; criada no 1º login)              |
-| `GOOGLE_SERVICE_SHEET_ID`                 | servidor |     ✅      | Dev · Preview · Prod       | ID da planilha                                                                  |
-| `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      | Dev · Preview · Prod       | E-mail da service account                                                       |
-| `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      | Dev · Preview · Prod       | Chave privada PEM da service account (`\n` literais)                            |
-| `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      | Preview · Prod             | Nome da aba (padrão `Lista de ITR's`)                                           |
-| `GOOGLE_SHEET_HISTORY_TAB_NAME`           | servidor |     ⬜      | —                          | Aba do histórico de alterações (padrão `Histórico`; criada na 1ª alteração)     |
-| `GOOGLE_SHEET_STATUS_DONE`                | servidor |     ⬜      | Preview · Prod             | Texto de STATUS entregue (padrão `ENTREGUE`)                                    |
-| `GOOGLE_SHEET_STATUS_PENDING`             | servidor |     ⬜      | Preview · Prod             | Texto de STATUS pendente (padrão `NÃO ENTREGUE`)                                |
-| `GOOGLE_SHEET_STATUS_WRITE_MODE`          | servidor |     ⬜      | Preview · Prod             | `auto` \| `boolean` \| `text` (padrão `auto`)                                   |
-| `_APP_ENV`                                | —        |     ⬜      | Prod                       | Rótulo do ambiente; não é lido pelo código                                      |
+| Variável                                  | Escopo   | Obrigatória | Na Vercel                  | Descrição                                                                                                                                                        |
+| ----------------------------------------- | -------- | :---------: | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`            | browser  |     ✅      | Dev · Preview · Prod       | `apiKey` do app web no Firebase (pública por natureza)                                                                                                           |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`        | browser  |     ✅      | Dev · Preview · Prod       | `authDomain` do app web no Firebase                                                                                                                              |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`         | browser  |     ✅      | Dev · Preview · Prod       | `projectId` do Firebase; também valida o ID token no servidor                                                                                                    |
+| `NEXT_PUBLIC_URL_AMBIENTE_SERVER`         | browser  |     ⬜      | —                          | URL absoluta da app para chamadas do servidor (padrão `VERCEL_URL` / localhost)                                                                                  |
+| `NEXT_PUBLIC_AMBIENTE_TR_MANAGER_WEB_APP` | browser  |     ⬜      | —                          | Sufixo das chaves do localStorage por ambiente                                                                                                                   |
+| `NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY`     | browser  |     ⬜      | Preview · Prod (🔒 Secret) | Chave de obfuscação do localStorage (padrão `control-tr-sheet`)                                                                                                  |
+| `NEXT_PUBLIC_SEASON_DEADLINE`             | browser  |     ⬜      | —                          | Prazo da temporada (`AAAA-MM-DD`): contagem regressiva e alerta no painel                                                                                        |
+| `JWT_SECRET`                              | servidor |     ✅      | Dev · Preview · Prod       | Assina o cookie de sessão (HS256, ≥ 32 caracteres)                                                                                                               |
+| `SESSION_TTL_SECONDS`                     | servidor |     ⬜      | —                          | Duração da sessão (padrão `3600`)                                                                                                                                |
+| `OWNER_EMAILS`                            | servidor |     ⬜      | Dev · Preview · Prod       | E-mails dos donos (dev), separados por vírgula: sempre admin                                                                                                     |
+| `FIREBASE_CLIENT_EMAIL`                   | servidor |     ⬜      | Preview · Prod (🔒 Secret) | `client_email` da service account do Firebase Admin (tela Usuários)                                                                                              |
+| `FIREBASE_PRIVATE_KEY`                    | servidor |     ⬜      | Preview · Prod (🔒 Secret) | `private_key` da mesma service account (`\n` literais)                                                                                                           |
+| `GOOGLE_SHEET_USERS_TAB_NAME`             | servidor |     ⬜      | —                          | Aba de usuários com acesso (padrão `Usuários`; criada no 1º login)                                                                                               |
+| `GOOGLE_SERVICE_SHEET_ID`                 | servidor |     ✅      | Dev · Preview · Prod       | ID da planilha                                                                                                                                                   |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`            | servidor |     ✅      | Dev · Preview · Prod       | E-mail da service account                                                                                                                                        |
+| `GOOGLE_PRIVATE_KEY`                      | servidor |     ✅      | Dev · Preview · Prod       | Chave privada PEM da service account (`\n` literais)                                                                                                             |
+| `GOOGLE_SHEET_TAB_NAME`                   | servidor |     ⬜      | Preview · Prod             | Nome da aba (padrão `Lista de ITR's`)                                                                                                                            |
+| `GOOGLE_SHEET_HISTORY_TAB_NAME`           | servidor |     ⬜      | —                          | Aba do histórico antigo (padrão `Histórico`). Com o Firestore, é copiada uma vez e não recebe mais gravações; sem a conta de serviço, continua sendo o histórico |
+| `GOOGLE_SHEET_STATUS_DONE`                | servidor |     ⬜      | Preview · Prod             | Texto de STATUS entregue (padrão `ENTREGUE`)                                                                                                                     |
+| `GOOGLE_SHEET_STATUS_PENDING`             | servidor |     ⬜      | Preview · Prod             | Texto de STATUS pendente (padrão `NÃO ENTREGUE`)                                                                                                                 |
+| `GOOGLE_SHEET_STATUS_WRITE_MODE`          | servidor |     ⬜      | Preview · Prod             | `auto` \| `boolean` \| `text` (padrão `auto`)                                                                                                                    |
+| `_APP_ENV`                                | —        |     ⬜      | Prod                       | Rótulo do ambiente; não é lido pelo código                                                                                                                       |
 
 Na Vercel também existe `ENABLE_EXPERIMENTAL_COREPACK=1`, usada só no build
 para o Corepack ativar a versão do pnpm definida em `packageManager`.

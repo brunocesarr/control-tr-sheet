@@ -8,18 +8,28 @@ import type { SessionClaims } from '@/helpers/jwt';
 import { withRetry } from '@/helpers/utils';
 import type { HistoryAction, HistoryEntry } from '@/interfaces/history';
 import {
+  appendHistoryToFirestore,
+  ensureSheetHistoryImported,
+  readHistoryFromFirestore,
+} from '@/repositories/history.firestore';
+import {
   invalidateDocumentCache,
   loadDocument,
   type SheetChange,
 } from '@/repositories/google.repository';
 
 /**
- * Append-only change log in a tab of the same spreadsheet.
+ * Append-only change log.
  *
- * Why the spreadsheet: it is where the team already looks, it needs no new
- * service, and the accountants can filter it with the tools they know.
+ * Where it lives:
+ *   • Firestore (collection `history`) when the Firebase service account is
+ *     configured: the normal case. The spreadsheet's "Histórico" tab, used
+ *     before, is copied over once on the first read and then left as it was
+ *     (an archive; nothing writes to it anymore).
+ *   • The "Histórico" tab otherwise (an environment without the service
+ *     account), as before.
  *
- * Column order is the contract with people reading the tab. Append new
+ * Tab column order is the contract with people reading the tab. Append new
  * columns at the end only.
  */
 export const HISTORY_HEADERS = [
@@ -108,8 +118,18 @@ async function ensureHistorySheet(): Promise<GoogleSpreadsheetWorksheet> {
 /** Appends run one at a time so the first-use creation cannot race itself. */
 let appendQueue: Promise<unknown> = Promise.resolve();
 
+/** Firestore when the service account is set (see the header comment). */
+function usesFirestore(): boolean {
+  return Boolean(serverEnv.firebaseAdmin);
+}
+
 export function appendHistory(entries: HistoryEntry[]): Promise<void> {
   if (entries.length === 0) return Promise.resolve();
+  if (usesFirestore()) return appendHistoryToFirestore(entries);
+  return appendHistoryToSheet(entries);
+}
+
+function appendHistoryToSheet(entries: HistoryEntry[]): Promise<void> {
   const run = appendQueue.then(async () => {
     const sheet = await ensureHistorySheet();
     // raw: true stores text exactly as given. Besides keeping CPFs and dates
@@ -162,7 +182,16 @@ export function recordHistory(entries: HistoryEntry[]): void {
 }
 
 /** Newest first. `rowKey` narrows to one record. */
-export async function readHistory({
+export async function readHistory(params: {
+  limit: number;
+  rowKey?: string;
+}): Promise<HistoryEntry[]> {
+  if (!usesFirestore()) return readHistoryFromSheet(params);
+  await ensureSheetHistoryImported(() => readHistoryFromSheet({ limit: Number.MAX_SAFE_INTEGER }));
+  return readHistoryFromFirestore(params);
+}
+
+async function readHistoryFromSheet({
   limit,
   rowKey,
 }: {

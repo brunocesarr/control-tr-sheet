@@ -18,6 +18,7 @@ import { serverEnv, type FirebaseAdminConfig } from '@/configs/env.server';
 const API = 'https://identitytoolkit.googleapis.com/v1';
 const SCOPES = [
   'https://www.googleapis.com/auth/identitytoolkit',
+  'https://www.googleapis.com/auth/datastore',
   'https://www.googleapis.com/auth/cloud-platform',
 ];
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -68,10 +69,17 @@ function client(): JWT {
   return cachedClient.jwt;
 }
 
+/** Bearer token for Google APIs, also used by the Firestore client. */
+export async function firebaseAccessToken(): Promise<string> {
+  const { token } = await client().getAccessToken();
+  if (!token) throw new FirebaseAdminError('NO_ACCESS_TOKEN', 500);
+  return token;
+}
+
 const projectPath = () => `${API}/projects/${encodeURIComponent(clientEnv.firebaseProjectId)}`;
 
 async function call<T>(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<T> {
-  const { token } = await client().getAccessToken();
+  const token = await firebaseAccessToken();
   const response = await fetch(`${projectPath()}${path}`, {
     method: init.method,
     headers: {
