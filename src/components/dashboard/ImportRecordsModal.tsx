@@ -312,7 +312,7 @@ export default function ImportRecordsModal({ open, onClose, onImported }: Import
             </p>
           )}
 
-          <div className="flex gap-3 pt-1">
+          <div className="modal-actions flex gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -324,7 +324,7 @@ export default function ImportRecordsModal({ open, onClose, onImported }: Import
               type="button"
               onClick={() => void submit()}
               disabled={isSubmitting || preview.ready === 0}
-              className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white focus-ring transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400">
+              className="flex-[2] rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold whitespace-nowrap text-white focus-ring transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400">
               {isSubmitting
                 ? 'Importando…'
                 : preview.ready === 1

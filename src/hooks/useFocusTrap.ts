@@ -35,7 +35,10 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     // rAF lets the open animation mount its children before we reach for one.
+    // A field that already took focus (autoFocus) keeps it: moving it to the
+    // first control (the close button) silently undid every autoFocus.
     const frame = requestAnimationFrame(() => {
+      if (container.contains(document.activeElement)) return;
       const initial = getFocusable(container).at(0);
       (initial ?? container).focus();
     });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { MdEdit, MdInfoOutline, MdPlaylistAdd } from 'react-icons/md';
 
 import TextField from '@/components/auth/TextField';
@@ -17,6 +17,7 @@ import { rowIdentityKey } from '@/helpers/row-identity';
 import { MAX_OBSERVATION_LENGTH, rowNumberFromA1 } from '@/helpers/sheet-observations';
 import { pluralise } from '@/helpers/utils';
 import { normaliseDocument } from '@/helpers/validators';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
 import type { RecordFieldsInput } from '@/repositories/sheet.repository';
 import { addRecord } from '@/services/sheet.service';
@@ -56,6 +57,9 @@ export default function RecordFormModal({
 }: RecordFormModalProps) {
   const queryClient = useQueryClient();
   const observationsId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  /** Phones: no autofocus, or the keyboard covers the sheet as it opens. */
+  const finePointer = useMediaQuery('(pointer: fine)');
   const isEdit = editing !== null;
 
   const [values, setValues] = useState(() => ({
@@ -119,7 +123,13 @@ export default function RecordFormModal({
     event.preventDefault();
     setSubmitted(true);
     setFailure('');
-    if (!canSubmit) return;
+    if (!canSubmit) {
+      // Take the person to the first problem: on a phone it may be off screen.
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+      );
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -162,7 +172,11 @@ export default function RecordFormModal({
           ? `Linha ${rowNumberFromA1(editing.cellRange) ?? '?'} da planilha. Status e observações mudam direto na lista.`
           : 'Adiciona uma linha no fim da planilha. Campos com * são obrigatórios.'
       }>
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 text-left">
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex flex-col gap-4 text-left">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <TextField
@@ -176,7 +190,7 @@ export default function RecordFormModal({
               maxLength={20}
               uppercase
               disabled={isSubmitting}
-              autoFocus
+              autoFocus={finePointer}
             />
             {!errors.cpf && sameProducer.length > 0 && (
               <p className="flex items-start gap-1 text-xs text-slate-500">
@@ -281,7 +295,7 @@ export default function RecordFormModal({
               </div>
               <textarea
                 id={observationsId}
-                rows={3}
+                rows={2}
                 value={values.observations}
                 onChange={(event) => set('observations')(event.target.value)}
                 onBlur={touch('observations')}
@@ -315,7 +329,7 @@ export default function RecordFormModal({
           </p>
         )}
 
-        <div className="flex gap-3 pt-1">
+        <div className="modal-actions flex gap-3">
           <button
             type="button"
             onClick={onClose}
