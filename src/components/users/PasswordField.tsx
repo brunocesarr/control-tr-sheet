@@ -40,7 +40,7 @@ export default function PasswordField({ label, value, onChange, disabled }: Pass
           spellCheck={false}
           aria-invalid={invalid}
           aria-describedby={`${id}-hint`}
-          className={`min-w-0 flex-1 rounded-xl border bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 transition-colors outline-none ${
+          className={`min-w-0 flex-1 rounded-xl border bg-surface px-3.5 py-2.5 font-mono text-sm text-slate-900 transition-colors outline-none ${
             invalid
               ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
               : 'border-slate-300 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20'

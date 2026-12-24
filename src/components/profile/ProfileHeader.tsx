@@ -26,9 +26,9 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
       variants={fadeInUp}
       initial="hidden"
       animate="visible"
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+      className="overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-card">
       {/* ── Banner ────────────────────────────────────────────────────── */}
-      <div className="relative h-24 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-800">
+      <div className="theme-static relative h-24 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-800">
         <span
           aria-hidden
           className="absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,white_1px,transparent_0)] [background-size:16px_16px] opacity-20"
@@ -48,7 +48,7 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
             animate={{ scale: 1, opacity: 1 }}
             transition={{ ...springSnappy, delay: 0.1 }}
             className="-mt-10 shrink-0">
-            <Avatar name={user.name} email={user.email} size="xl" className="ring-4 ring-white" />
+            <Avatar name={user.name} email={user.email} size="xl" className="ring-4 ring-surface" />
           </m.div>
 
           <div className="min-w-0 py-2">

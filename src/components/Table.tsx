@@ -47,7 +47,7 @@ const COLUMNS: Column[] = [
   { key: 'observations', label: 'Observações', sortable: false, className: 'w-44' },
 ];
 
-const SHELL = 'overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card';
+const SHELL = 'overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-card';
 
 /**
  * Copy buttons: slate-300 on white was ~1.5:1 contrast, practically invisible.

@@ -141,7 +141,7 @@ Pontos importantes:
   reconfere a aba: bloquear alguém ou trocar o papel vale em seguida.
 - Os donos (`OWNER_EMAILS`) são sempre admin e não dependem da planilha, então
   ninguém consegue tirá-los do sistema editando a aba.
-- `/home` exige `admin`; a checagem acontece no middleware, então usuários
+- `/home` (visão geral) e `/registros` (lista) exigem `admin`; a checagem acontece no middleware, então usuários
   comuns são redirecionados para `/profile` antes de qualquer renderização.
 - Os route handlers repetem `requireAdmin()` (defesa em profundidade).
 - O cookie é renovado automaticamente a cada 45 min enquanto a aba estiver

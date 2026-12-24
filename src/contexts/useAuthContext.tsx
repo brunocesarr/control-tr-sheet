@@ -38,6 +38,17 @@ const REFRESH_INTERVAL_MS = 45 * 60 * 1000;
  * restarts on every load) always fires before the cookie expires.
  */
 const MIN_REMAINING_SESSION_MS = 15 * 60 * 1000;
+/**
+ * Without a click, key press or scroll for this long (in any tab), the
+ * session ends: the cookie is no longer renewed, Firebase signs out, and the
+ * login page explains it expired from inactivity. The sheet holds CPFs and
+ * names, so an unattended open tab must not stay signed in forever.
+ */
+const IDLE_LIMIT_MS = 30 * 60 * 1000;
+const IDLE_CHECK_MS = 60 * 1000;
+/** Last activity, shared between tabs (epoch ms as text). */
+const ACTIVITY_STORAGE_KEY = 'ctr-last-activity';
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 
 /** The signed-in person, as the server's session cookie describes them. */
 export interface AppUser {
@@ -226,6 +237,64 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       if (refreshTimer.current) clearInterval(refreshTimer.current);
     };
   }, [loggedInUser, refreshSession]);
+
+  /** Ends the session after IDLE_LIMIT_MS without activity in any tab. */
+  useEffect(() => {
+    if (!loggedInUser) return;
+
+    let lastActivity = Date.now();
+    let lastStored = 0;
+    const markActive = () => {
+      lastActivity = Date.now();
+      // Throttled: other tabs only need to know roughly when we were used.
+      if (lastActivity - lastStored > 15_000) {
+        lastStored = lastActivity;
+        try {
+          window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(lastActivity));
+        } catch {
+          // Storage unavailable: this tab still tracks its own activity.
+        }
+      }
+    };
+    markActive();
+
+    const lastSeenAnywhere = () => {
+      let shared = 0;
+      try {
+        shared = Number(window.localStorage.getItem(ACTIVITY_STORAGE_KEY)) || 0;
+      } catch {
+        shared = 0;
+      }
+      return Math.max(lastActivity, shared);
+    };
+
+    const check = () => {
+      if (Date.now() - lastSeenAnywhere() < IDLE_LIMIT_MS) return;
+      void signOutEverywhere().then(() => {
+        const params = new URLSearchParams({
+          reason: 'expired',
+          redirectTo: `${window.location.pathname}${window.location.search}`,
+        });
+        router.replace(`/login?${params.toString()}`);
+      });
+    };
+
+    for (const name of ACTIVITY_EVENTS) {
+      window.addEventListener(name, markActive, { passive: true });
+    }
+    // A laptop waking from sleep fires no timer for the time it slept.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(check, IDLE_CHECK_MS);
+
+    return () => {
+      for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, markActive);
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
+    };
+  }, [loggedInUser, signOutEverywhere, router]);
 
   /** Only same-origin absolute paths are honoured — blocks open redirects. */
   const resolveRedirect = useCallback((admin: boolean): string => {

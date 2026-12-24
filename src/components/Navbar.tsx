@@ -1,4 +1,5 @@
 import SidebarTrigger from '@/components/sidebar/SidebarTrigger';
+import ThemeToggle from '@/components/ui/ThemeToggle';
 
 interface INavbarProps {
   /** Page title. */
@@ -22,7 +23,7 @@ interface INavbarProps {
  */
 export default function Navbar({ children, eyebrow, actions }: INavbarProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-surface/90 backdrop-blur-md">
       <div className="flex h-14 items-center gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
         <SidebarTrigger />
 
@@ -35,7 +36,10 @@ export default function Navbar({ children, eyebrow, actions }: INavbarProps) {
           <h1 className="truncate text-base font-semibold text-slate-900 sm:text-lg">{children}</h1>
         </div>
 
-        {actions && <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">{actions}</div>}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {actions}
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

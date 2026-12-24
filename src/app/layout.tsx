@@ -5,6 +5,7 @@ import { ToastContainer } from 'react-toastify';
 import ErrorReporter from '@/components/ErrorReporter';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import AuthProvider from '@/contexts/useAuthContext';
+import { THEME_COLORS, THEME_SCRIPT } from '@/helpers/theme';
 
 import './globals.css';
 import 'react-toastify/dist/ReactToastify.css';
@@ -31,8 +32,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  // White, to match the light page header (mobile browser chrome blends in).
-  themeColor: '#ffffff',
+  // Matches the page header in each theme, so mobile browser chrome blends in.
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: THEME_COLORS.light },
+    { media: '(prefers-color-scheme: dark)', color: THEME_COLORS.dark },
+  ],
   // Lets env(safe-area-inset-bottom) report the iPhone home indicator, which
   // the selection bar pads around.
   viewportFit: 'cover',
@@ -41,6 +45,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <Html lang="pt-br" suppressHydrationWarning data-scroll-behavior="smooth">
+      <head>
+        {/* Sets the theme class before first paint (no white flash in dark
+            mode). Static string, nothing user-controlled: see helpers/theme. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <Body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         {/* No Suspense here on purpose: AuthProvider no longer reads
             useSearchParams, so pages prerender with their real content

@@ -33,7 +33,7 @@ export default function SettingsCard({
     <m.section
       variants={listItem}
       className={`overflow-hidden rounded-2xl border shadow-card ${
-        isDanger ? 'border-red-200 bg-red-50/50' : 'border-slate-200 bg-white'
+        isDanger ? 'border-red-200 bg-red-50/50' : 'border-slate-200 bg-surface'
       }`}>
       <header className="flex items-start gap-3 px-5 pt-5">
         {Icon && (

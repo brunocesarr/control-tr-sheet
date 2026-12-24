@@ -54,7 +54,7 @@ export default function Pagination({
   return (
     <nav
       aria-label="Paginação"
-      className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row">
+      className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-surface px-4 py-3 sm:flex-row">
       <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start sm:gap-4">
         <p className="text-xs text-slate-600 tabular-nums">
           <span className="font-medium text-slate-900">{firstItem}</span>–
@@ -71,7 +71,7 @@ export default function Pagination({
               <select
                 value={pageSize}
                 onChange={(event) => changePageSize(Number(event.target.value))}
-                className="h-10 cursor-pointer appearance-none rounded-lg border border-slate-200 bg-white pr-7 pl-2.5 text-sm text-slate-900 tabular-nums focus-ring transition-colors hover:border-slate-300 sm:h-8">
+                className="h-10 cursor-pointer appearance-none rounded-lg border border-slate-200 bg-surface pr-7 pl-2.5 text-sm text-slate-900 tabular-nums focus-ring transition-colors hover:border-slate-300 sm:h-8">
                 {PAGE_SIZE_OPTIONS.map((size) => (
                   <option key={size} value={size}>
                     {size}
@@ -118,7 +118,7 @@ export default function Pagination({
                 aria-current={token === page ? 'page' : undefined}
                 className={`h-8 min-w-8 rounded-lg px-2 text-sm tabular-nums focus-ring transition-colors ${
                   token === page
-                    ? 'bg-slate-900 font-medium text-white'
+                    ? 'bg-slate-900 font-medium text-slate-50'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}>
                 {token}

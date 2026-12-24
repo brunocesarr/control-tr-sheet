@@ -50,7 +50,7 @@ export default function SheetRowCard({
     // scanned for what is left without reading a single label.
     <article
       className={`relative flex flex-col gap-3 border-b border-slate-100 py-4 pr-4 pl-5 transition-colors ${
-        isSelected ? 'bg-emerald-50/60' : 'bg-white'
+        isSelected ? 'bg-emerald-50/60' : 'bg-surface'
       }`}>
       <span
         aria-hidden

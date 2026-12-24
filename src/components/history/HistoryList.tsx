@@ -2,36 +2,18 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useDeferredValue, useMemo, useState } from 'react';
-import {
-  MdClose,
-  MdDoneAll,
-  MdErrorOutline,
-  MdHistory,
-  MdNotes,
-  MdRefresh,
-  MdRestartAlt,
-  MdSearch,
-  MdToggleOn,
-} from 'react-icons/md';
+import { MdClose, MdErrorOutline, MdHistory, MdRefresh, MdSearch } from 'react-icons/md';
 
+import {
+  ACTION_STYLE,
+  describeHistoryEntry,
+  toTimestamp,
+} from '@/components/history/history-format';
 import Skeleton from '@/components/Skeleton';
 import { formatRelativeTime } from '@/helpers/relative-time';
 import { useNow } from '@/hooks/useNow';
-import type { HistoryAction, HistoryEntry } from '@/interfaces/history';
+import type { HistoryEntry } from '@/interfaces/history';
 import { readHistory } from '@/repositories/sheet.repository';
-
-const ACTION_STYLE: Record<HistoryAction, { icon: typeof MdHistory; className: string }> = {
-  Status: { icon: MdToggleOn, className: 'bg-emerald-50 text-emerald-700' },
-  'Status em lote': { icon: MdDoneAll, className: 'bg-emerald-50 text-emerald-700' },
-  'Zerar temporada': { icon: MdRestartAlt, className: 'bg-red-50 text-red-700' },
-  Observação: { icon: MdNotes, className: 'bg-sky-50 text-sky-700' },
-};
-
-/** Entries are stored as Brasília wall-clock time ('YYYY-MM-DD HH:mm:ss'). */
-function toTimestamp(at: string): number {
-  const parsed = Date.parse(`${at.replace(' ', 'T')}-03:00`);
-  return Number.isNaN(parsed) ? 0 : parsed;
-}
 
 function dayLabel(at: string, now: number): string {
   const day = at.slice(0, 10);
@@ -50,42 +32,6 @@ function normalise(value: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-}
-
-/** One readable sentence per change: who did what to whom. */
-function describe(entry: HistoryEntry) {
-  switch (entry.action) {
-    case 'Zerar temporada':
-      return (
-        <>
-          zerou a temporada <span className="text-slate-500">({entry.name})</span>
-        </>
-      );
-    case 'Observação':
-      return (
-        <>
-          {entry.after ? 'editou a observação de' : 'removeu a observação de'}{' '}
-          <strong className="font-semibold text-slate-900">{entry.name || '—'}</strong>
-        </>
-      );
-    default:
-      return (
-        <>
-          marcou <strong className="font-semibold text-slate-900">{entry.name || '—'}</strong> como{' '}
-          <span
-            className={`font-semibold ${
-              entry.after === entry.before
-                ? 'text-slate-700'
-                : /^N[ÃA]O /i.test(entry.after)
-                  ? 'text-amber-700'
-                  : 'text-emerald-700'
-            }`}>
-            {entry.after.toLowerCase()}
-          </span>
-          {entry.action === 'Status em lote' && <span className="text-slate-500"> (em lote)</span>}
-        </>
-      );
-  }
 }
 
 /**
@@ -137,7 +83,7 @@ export default function HistoryList() {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Buscar por registro, CPF ou usuário…"
             enterKeyHint="search"
-            className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-11 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-surface pr-11 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button
@@ -154,7 +100,7 @@ export default function HistoryList() {
           onClick={() => void refetch()}
           disabled={isFetching}
           aria-label="Atualizar histórico"
-          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 focus-ring transition-colors hover:bg-slate-50 disabled:opacity-60">
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-surface text-slate-600 focus-ring transition-colors hover:bg-slate-50 disabled:opacity-60">
           <MdRefresh aria-hidden className={`text-lg ${isFetching ? 'animate-spin' : ''}`} />
         </button>
       </div>
@@ -165,13 +111,13 @@ export default function HistoryList() {
           {(error as Error).message || 'Não foi possível carregar o histórico.'}
         </div>
       ) : isLoading ? (
-        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-surface p-4">
           {Array.from({ length: 6 }).map((_, index) => (
             <Skeleton key={index} className="h-12 rounded-lg" />
           ))}
         </div>
       ) : groups.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center">
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-surface px-6 py-14 text-center">
           <span className="grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-400">
             <MdHistory aria-hidden className="text-2xl" />
           </span>
@@ -192,7 +138,7 @@ export default function HistoryList() {
             <h2 className="mb-2 px-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
               {dayLabel(entries[0]?.at ?? '', now)}
             </h2>
-            <ol className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+            <ol className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-card">
               {entries.map((entry, index) => {
                 const { icon: Icon, className } = ACTION_STYLE[entry.action] ?? ACTION_STYLE.Status;
                 const timestamp = toTimestamp(entry.at);
@@ -205,7 +151,7 @@ export default function HistoryList() {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm leading-snug text-slate-700">
                         <span className="font-semibold text-slate-900">{entry.user}</span>{' '}
-                        {describe(entry)}
+                        {describeHistoryEntry(entry)}
                       </p>
                       {entry.action === 'Observação' && entry.after && (
                         <p className="mt-1 line-clamp-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">

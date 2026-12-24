@@ -97,6 +97,13 @@ export interface SheetContextValue {
   deliveryPace: DeliveryPace | null;
   /** Records present in more than one row, over the full dataset. */
   duplicateGroups: DuplicateGroup<SheetRowData>[];
+  /**
+   * ISO delivery date of every delivered record that carries one; null when
+   * the sheet does not track dates (no DATA ENTREGA column, or never used).
+   */
+  deliveryDates: string[] | null;
+  /** Producers with the most pending properties (top 5, most first). */
+  pendingProducers: ProducerSummary[];
 
   filter: SheetFilter;
   /** True while results still reflect an older keyword than the one typed. */
@@ -119,7 +126,7 @@ export interface SheetContextValue {
   /** The producer the search is pinned to (see focusProducer), if any. */
   focusedProducer: ProducerSummary | null;
   /** Filters the list down to every property of this row's producer. */
-  focusProducer: (row: SheetRowData) => void;
+  focusProducer: (row: Pick<SheetRowData, 'cpf'>) => void;
 
   selectedRanges: ReadonlySet<string>;
   selectedRows: SheetRowData[];
@@ -292,7 +299,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [producers, deferredKeyword]
   );
 
-  const focusProducer = useCallback((row: SheetRowData) => {
+  const focusProducer = useCallback((row: Pick<SheetRowData, 'cpf'>) => {
     historyMode.current = 'push';
     setKeyword(formatDocument(row.cpf));
     setStatus('all');
@@ -327,11 +334,26 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [duplicateGroups]
   );
 
-  const deliveryPace = useMemo(() => {
+  const deliveryDates = useMemo(() => {
     if (!tracksDeliveryDates) return null;
-    const dates = data.filter((row) => row.hasDone).map((row) => row.deliveredAt);
-    return computeDeliveryPace(dates, stats.pending);
-  }, [tracksDeliveryDates, data, stats.pending]);
+    const dates: string[] = [];
+    for (const row of data) if (row.hasDone && row.deliveredAt) dates.push(row.deliveredAt);
+    return dates;
+  }, [tracksDeliveryDates, data]);
+
+  const deliveryPace = useMemo(
+    () => (deliveryDates ? computeDeliveryPace(deliveryDates, stats.pending) : null),
+    [deliveryDates, stats.pending]
+  );
+
+  const pendingProducers = useMemo(
+    () =>
+      [...producers.values()]
+        .filter((producer) => producer.total > producer.done)
+        .sort((a, b) => b.total - b.done - (a.total - a.done) || a.name.localeCompare(b.name))
+        .slice(0, 5),
+    [producers]
+  );
 
   const filteredValues = useMemo(() => {
     const needle = normaliseText(deferredKeyword);
@@ -679,6 +701,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       stats,
       deliveryPace,
       duplicateGroups,
+      deliveryDates,
+      pendingProducers,
       filter,
       setStatusFilter,
       setPageSize: changePageSize,
@@ -721,6 +745,8 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       stats,
       deliveryPace,
       duplicateGroups,
+      deliveryDates,
+      pendingProducers,
       filter,
       setStatusFilter,
       changePageSize,

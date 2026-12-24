@@ -19,6 +19,9 @@ export class LocalStorageKeysCache {
 
   /** Persisted table filter preferences (page size). */
   static readonly SHEET_FILTER_PREFERENCES: string = `sheet_filter${suffix}`;
+
+  /** Grouping of the deliveries chart: 'day' | 'week' | 'month'. */
+  static readonly DELIVERIES_GRAIN: string = `deliveries_grain${suffix}`;
 }
 
 /**

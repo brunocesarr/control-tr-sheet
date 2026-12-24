@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
 import { sessionCookieOptions, verifySessionToken } from '@/helpers/jwt';
+import { isCrossSiteWrite } from '@/helpers/request-origin';
 import { reconcileSession } from '@/helpers/session-access';
 
 /**
@@ -19,10 +20,10 @@ import { reconcileSession } from '@/helpers/session-access';
  */
 
 /** Require a valid session. */
-const AUTHENTICATED_ROUTES = ['/home', '/history', '/users', '/profile'] as const;
+const AUTHENTICATED_ROUTES = ['/home', '/registros', '/history', '/users', '/profile'] as const;
 
 /** Require a valid session AND the admin role. */
-const ADMIN_ONLY_ROUTES = ['/home', '/history', '/users'] as const;
+const ADMIN_ONLY_ROUTES = ['/home', '/registros', '/history', '/users'] as const;
 
 /** Redirect away if already signed in. */
 const GUEST_ONLY_ROUTES = ['/login'] as const;
@@ -67,6 +68,13 @@ function redirectToLogin(request: NextRequest, token: string | undefined): NextR
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // ── 0. Cross-site writes — refused before anything else ────────────────
+  // Covers the public session route too: a forged POST must not be able to
+  // log someone into another account, nor a forged DELETE log them out.
+  if (pathname.startsWith('/api/') && isCrossSiteWrite(request.method, request.headers)) {
+    return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
+  }
+
   // ── 1. Public API routes — short-circuit before any token work ──────────
   if (matches(pathname, PUBLIC_API_ROUTES)) {
     return NextResponse.next();
@@ -76,6 +84,15 @@ export async function proxy(request: NextRequest) {
   // Non-admins are bounced onward to /profile by the admin gate below.
   if (pathname === '/') {
     return NextResponse.redirect(new URL('/home', request.url));
+  }
+
+  // ── 2b. Old list links ──────────────────────────────────────────────────
+  // The list used to live at /home (/home?busca=…&status=…). Shared and
+  // bookmarked links keep working: a filtered /home goes to /registros.
+  if (pathname === '/home' && /(?:^|[?&])(?:busca|status|pagina)=/.test(request.nextUrl.search)) {
+    const target = request.nextUrl.clone();
+    target.pathname = '/registros';
+    return NextResponse.redirect(target);
   }
 
   // ── 3. Verify the session cookie ────────────────────────────────────────
@@ -149,6 +166,7 @@ export const config = {
     '/',
     '/login',
     '/home/:path*',
+    '/registros/:path*',
     '/history/:path*',
     '/users/:path*',
     '/profile/:path*',

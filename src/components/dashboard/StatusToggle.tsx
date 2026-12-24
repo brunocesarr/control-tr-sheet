@@ -45,7 +45,7 @@ export default function StatusToggle({
           layout
           transition={springSnap}
           style={{ marginLeft: hasDone ? 'auto' : 0 }}
-          className="block size-3.5 rounded-full bg-white shadow-sm"
+          className="block size-3.5 rounded-full bg-surface shadow-sm"
         />
       </m.span>
 

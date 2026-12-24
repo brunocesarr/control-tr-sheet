@@ -72,7 +72,7 @@ export function AlertModal({
         type="button"
         onClick={() => setOpen(false)}
         whileTap={{ scale: 0.97 }}
-        className={`${BASE_BUTTON} bg-slate-900 text-white hover:bg-slate-800`}>
+        className={`${BASE_BUTTON} bg-slate-900 text-slate-50 hover:bg-slate-800`}>
         Entendi
       </m.button>
     </Modal>
@@ -177,7 +177,7 @@ export function ConfirmModal({
           type="button"
           onClick={close}
           disabled={isSubmitting}
-          className={`${BASE_BUTTON} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+          className={`${BASE_BUTTON} border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50`}>
           {cancelLabel}
         </button>
         <m.button

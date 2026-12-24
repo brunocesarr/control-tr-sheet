@@ -173,7 +173,7 @@ export default function UsersManager() {
           onClick={() => void refetch()}
           disabled={isFetching}
           aria-label="Atualizar lista"
-          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 focus-ring transition-colors hover:bg-slate-50 disabled:opacity-60">
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-surface text-slate-600 focus-ring transition-colors hover:bg-slate-50 disabled:opacity-60">
           <MdRefresh aria-hidden className={`text-lg ${isFetching ? 'animate-spin' : ''}`} />
         </button>
         <button
@@ -204,13 +204,13 @@ export default function UsersManager() {
           {(error as Error).message || 'Não foi possível carregar os usuários.'}
         </div>
       ) : isLoading ? (
-        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-surface p-4">
           {Array.from({ length: 4 }).map((_, index) => (
             <Skeleton key={index} className="h-14 rounded-lg" />
           ))}
         </div>
       ) : users.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center">
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-surface px-6 py-14 text-center">
           <span className="grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-400">
             <MdGroup aria-hidden className="text-2xl" />
           </span>
@@ -221,7 +221,7 @@ export default function UsersManager() {
         </div>
       ) : (
         // No overflow-hidden here: it would clip the action menu of the last rows.
-        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-card">
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-surface shadow-card">
           {users.map((user) => {
             const isMe = user.email === me;
             const role = ROLE_BADGE[user.role];

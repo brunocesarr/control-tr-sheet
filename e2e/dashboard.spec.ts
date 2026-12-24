@@ -4,12 +4,12 @@ import { expect, record, test } from './fixtures';
 test.describe('dashboard', () => {
   test.beforeEach(async ({ page, sheet }) => {
     void sheet; // installs the fakes before navigating
-    await page.goto('/home');
+    await page.goto('/registros');
     await expect(record(page, 'ANA PEREIRA')).toBeVisible();
   });
 
   test('shows the season summary and fits the screen', async ({ page }) => {
-    await expect(page.getByText(/1\s+de\s+5\s+entregues/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Entregues: 1\./ })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
     );
@@ -76,7 +76,7 @@ test.describe('dashboard', () => {
       .getByRole('button', { name: /Ver os 2 imóveis de CARLA DIAS/ })
       .click();
 
-    const banner = page.getByRole('region', { name: 'Produtor' });
+    const banner = page.getByRole('region', { name: 'Produtor', exact: true });
     await expect(banner).toContainText('0 de 2 imóveis entregues');
     await expect(page).toHaveURL(/busca=390\.533\.447-05/);
 
@@ -118,7 +118,7 @@ test.describe('dashboard', () => {
   });
 
   test('opens a shared link already filtered', async ({ page }) => {
-    await page.goto('/home?status=entregues');
+    await page.goto('/registros?status=entregues');
     await expect(record(page, 'BRUNO COSTA')).toBeVisible();
     await expect(record(page, 'ANA PEREIRA')).toHaveCount(0);
   });

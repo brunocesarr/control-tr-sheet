@@ -53,7 +53,7 @@ export default function SelectionBar() {
             // Phones: a full-width sheet on the bottom edge (safe-area aware),
             // where the thumb is. From `sm`: the floating pill.
             className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center sm:bottom-6 sm:px-4">
-            <div className="pointer-events-auto flex w-full flex-col gap-2.5 rounded-t-2xl border-t border-white/10 bg-slate-900/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-overlay backdrop-blur-md sm:w-auto sm:flex-row sm:items-center sm:gap-3 sm:rounded-2xl sm:border sm:px-3 sm:py-2.5">
+            <div className="theme-static pointer-events-auto flex w-full flex-col gap-2.5 rounded-t-2xl border-t border-white/10 bg-slate-900/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-overlay backdrop-blur-md sm:w-auto sm:flex-row sm:items-center sm:gap-3 sm:rounded-2xl sm:border sm:px-3 sm:py-2.5">
               <div className="flex items-center justify-between gap-3">
                 <span
                   aria-live="polite"

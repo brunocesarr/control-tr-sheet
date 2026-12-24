@@ -50,7 +50,7 @@ export default function AccessDetails({ email, password, onDone }: AccessDetails
         <button
           type="button"
           onClick={onDone}
-          className="flex-1 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white focus-ring transition-colors hover:bg-slate-800">
+          className="flex-1 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-50 focus-ring transition-colors hover:bg-slate-800">
           Concluir
         </button>
       </div>

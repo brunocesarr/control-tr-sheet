@@ -69,7 +69,7 @@ export default function TextField({
           autoFocus={autoFocus}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy || undefined}
-          className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 transition outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:bg-slate-50 ${
+          className={`w-full rounded-lg border bg-surface px-3.5 py-2.5 text-sm text-slate-900 transition outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:bg-slate-50 ${
             isPassword ? 'pr-11' : ''
           } ${
             error

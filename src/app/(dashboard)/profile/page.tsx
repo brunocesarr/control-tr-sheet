@@ -41,7 +41,7 @@ function resolveErrorMessage(error: unknown, fallback: string): string {
 // Split into base / idle / error so the invalid branch swaps only the colour
 // half and can never drop a layout class by accident.
 const FIELD_BASE =
-  'w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400';
+  'w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400';
 const FIELD_IDLE =
   'border-slate-300 hover:border-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20';
 const FIELD_ERROR =

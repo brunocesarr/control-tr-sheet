@@ -47,7 +47,7 @@ export default function SyncIndicator() {
       className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-xs font-medium focus-ring transition-colors disabled:opacity-60 sm:h-9 ${
         isStale
           ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          : 'border-slate-200 bg-surface text-slate-600 hover:bg-slate-50 hover:text-slate-900'
       }`}>
       <m.span
         animate={isFetching ? { rotate: 360 } : { rotate: 0 }}

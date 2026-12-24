@@ -120,9 +120,20 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
   // and the user is an owner, so no sheet is read). Creating or deleting it
   // would need Firebase: faked. With a cookie that has time left, the page
   // never loads Firebase at all.
-  await page.route('**/api/v1/auth/session', (route) =>
-    route.request().method() === 'GET' ? route.continue() : json(route, { ok: true })
-  );
+  await page.route('**/api/v1/auth/session', (route) => {
+    const method = route.request().method();
+    if (method === 'GET') return route.continue();
+    if (method === 'DELETE') {
+      // Like the real route: the cookie is cleared on sign-out.
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'set-cookie': `${E2E_SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly` },
+        body: JSON.stringify({ ok: true }),
+      });
+    }
+    return json(route, { ok: true });
+  });
 
   // Firebase Auth must never be reached from a test.
   await page.route(/(identitytoolkit|securetoken)\.googleapis\.com/, (route) => {

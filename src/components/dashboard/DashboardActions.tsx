@@ -35,7 +35,7 @@ export default function DashboardActions() {
         onClick={exportCsv}
         disabled={response.length === 0}
         title="Exporta os registros filtrados em CSV (compatível com Excel pt-BR)"
-        className="hidden h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 focus-ring transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 sm:inline-flex">
+        className="hidden h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-surface px-3 text-xs font-medium text-slate-600 focus-ring transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 sm:inline-flex">
         <MdDownload aria-hidden className="text-base" /> Exportar CSV
       </button>
 
