@@ -1,3 +1,4 @@
+import { checkCib } from '@/helpers/cib';
 import type { NewRecordInput } from '@/helpers/new-record';
 import { detectDocumentType, validateDocument } from '@/helpers/validators';
 import type { RawSheetRow, SheetRowData } from '@/interfaces/tr-sheet';
@@ -18,15 +19,16 @@ import {
 /**
  * The single boundary where RawSheetRow becomes SheetRowData.
  *
- * Keeping `isCpfValid` here rather than in either repository means the
- * check-digit rule is defined once, and both the server and client layers stay
- * ignorant of it.
+ * Keeping the document and CIB checks here rather than in either repository
+ * means each check-digit rule is defined once, and both the server and client
+ * layers stay ignorant of them.
  */
 function enrich(row: RawSheetRow): SheetRowData {
   return {
     ...row,
     documentType: detectDocumentType(row.cpf),
     isDocumentValid: validateDocument(row.cpf),
+    cibStatus: checkCib(row.cib),
   };
 }
 
@@ -47,7 +49,7 @@ export async function setAllRowsStatus(hasDone: boolean) {
   return updateAllTRStatus(hasDone);
 }
 
-/** Scoped bulk update — used by the selection bar. */
+/** Scoped bulk update — used by the selection bar and the producer page. */
 export async function setSelectedRowsStatus(rows: RowRef[], hasDone: boolean) {
   return updateSelectedTRStatus(rows, hasDone);
 }

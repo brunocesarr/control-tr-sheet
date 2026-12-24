@@ -1,10 +1,12 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useContext } from 'react';
-import { MdDeleteOutline, MdEdit, MdHistory } from 'react-icons/md';
+import { MdDeleteOutline, MdEdit, MdHistory, MdPersonSearch } from 'react-icons/md';
 
 import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu';
 import { AuthContext } from '@/contexts/useAuthContext';
+import { producerSlug } from '@/helpers/producer-slug';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
 
 interface RowActionsProps {
@@ -18,7 +20,7 @@ interface RowActionsProps {
 /**
  * The "⋯" menu of one record, shared by the table row and the phone card.
  * Editing and deleting are admin-only (the API refuses them for operators
- * anyway); everyone who sees the list sees the history.
+ * anyway); everyone who sees the list sees the history and the producer page.
  */
 export default function RowActions({
   row,
@@ -27,7 +29,9 @@ export default function RowActions({
   onHistory,
   onDelete,
 }: RowActionsProps) {
+  const router = useRouter();
   const { isAdmin } = useContext(AuthContext);
+  const slug = producerSlug(row.cpf);
 
   const items: ActionMenuItem[] = [];
   if (isAdmin) {
@@ -47,6 +51,15 @@ export default function RowActions({
     icon: MdHistory,
     onSelect: onHistory,
   });
+  if (slug) {
+    items.push({
+      key: 'producer',
+      label: 'Ver produtor',
+      description: 'Todos os imóveis deste CPF/CNPJ',
+      icon: MdPersonSearch,
+      onSelect: () => router.push(`/produtores/${slug}`),
+    });
+  }
   if (isAdmin) {
     items.push({
       key: 'delete',

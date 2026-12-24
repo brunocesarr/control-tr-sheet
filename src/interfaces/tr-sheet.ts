@@ -1,3 +1,4 @@
+import type { CibCheck } from '@/helpers/cib';
 import type { DocumentType } from '@/helpers/validators';
 
 export type SheetRowData = {
@@ -52,6 +53,13 @@ export type SheetRowData = {
    * column does not guarantee.
    */
   isDocumentValid: boolean;
+  /**
+   * DERIVED — computed in sheet.service.ts. Check digit of the CIB
+   * (helpers/cib.ts). Advisory: 'invalid' flags a likely typo and never
+   * blocks a write. Optional so rows built by hand (tests, optimistic
+   * updates) need not set it; read it as `row.cibStatus ?? checkCib(row.cib)`.
+   */
+  cibStatus?: CibCheck;
 };
 
 /**
@@ -65,4 +73,4 @@ export type SheetRowData = {
  * are defined once. Computing them server-side as well would be duplicate
  * logic that could silently drift.
  */
-export type RawSheetRow = Omit<SheetRowData, 'documentType' | 'isDocumentValid'>;
+export type RawSheetRow = Omit<SheetRowData, 'documentType' | 'isDocumentValid' | 'cibStatus'>;
