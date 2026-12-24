@@ -13,7 +13,12 @@ import {
 import { logEvent } from '@/helpers/server-log';
 import { clearUserAccessCache } from '@/helpers/user-access';
 import { describeFirebaseAdminError, mergeDirectory, refuseChange } from '@/helpers/user-directory';
-import { validateEmail, validateName, validatePassword } from '@/helpers/validators';
+import {
+  PASSWORD_RULES_MESSAGE,
+  validateEmail,
+  validateName,
+  validatePassword,
+} from '@/helpers/validators';
 import type { CreateUserInput, UpdateUserInput, UsersResponse } from '@/interfaces/users';
 import {
   deleteUserRecords,
@@ -35,11 +40,12 @@ export const dynamic = 'force-dynamic';
  *
  * Owners (OWNER_EMAILS) are read-only here, and nobody can block, remove or
  * demote themselves (helpers/user-directory.ts → refuseChange).
+ *
+ * Password rules come from helpers/validators.ts, the same source the forms
+ * use, so the message can never drift from the check.
  */
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
-const PASSWORD_RULES =
-  'A senha precisa de 8 a 16 caracteres, com maiúscula, minúscula, número e um destes: @ . # $ ! % * ? &';
 
 const isRole = (value: unknown): value is 'admin' | 'user' => value === 'admin' || value === 'user';
 
@@ -116,7 +122,7 @@ export async function POST(request: Request) {
   if (input.name && !validateName(input.name)) {
     return jsonError('Use de 2 a 60 letras no nome.', 400);
   }
-  if (!validatePassword(input.password)) return jsonError(PASSWORD_RULES, 400);
+  if (!validatePassword(input.password)) return jsonError(PASSWORD_RULES_MESSAGE, 400);
 
   const refusal = refuseChange(guard.email ?? '', input.email, serverEnv.ownerEmails, {
     role: input.role,
@@ -169,7 +175,7 @@ export async function PATCH(request: Request) {
     return jsonError('Use de 2 a 60 letras no nome.', 400);
   }
   if (input.password !== undefined && !validatePassword(input.password)) {
-    return jsonError(PASSWORD_RULES, 400);
+    return jsonError(PASSWORD_RULES_MESSAGE, 400);
   }
   const { email, ...change } = input;
   if (Object.keys(change).length === 0) return jsonError('Nada para alterar.', 400);

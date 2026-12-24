@@ -7,21 +7,14 @@
  */
 
 const EMAIL_REGEX =
-  /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
-
-const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@.#$!%*?&])[A-Za-z\d@.#$!%*?&]{8,16}$/;
+  /^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
 
 /** Accents, apostrophes and hyphens are common in Brazilian names. */
-const NAME_REGEX = /^[A-Za-zÀ-ÿ' -]{2,60}$/;
+const NAME_REGEX = /^[A-Za-zÀ-ÿ\' -]{2,60}$/;
 
 export function validateEmail(email: string | undefined | null): boolean {
   if (!email) return false;
   return EMAIL_REGEX.test(email.trim());
-}
-
-export function validatePassword(password: string | undefined | null): boolean {
-  if (!password) return false;
-  return PASSWORD_REGEX.test(password);
 }
 
 export function validateName(name: string | undefined | null): boolean {
@@ -29,20 +22,71 @@ export function validateName(name: string | undefined | null): boolean {
   return NAME_REGEX.test(name.trim());
 }
 
+// ── Passwords ───────────────────────────────────────────────────────────────
+
+/**
+ * Password policy.
+ *
+ * 12–128 characters with a lowercase letter, an uppercase letter, a digit and
+ * ANY symbol. The previous rule (8–16 characters, symbol from a fixed list of
+ * nine) rejected passphrases and most password-manager output, against NIST
+ * SP 800-63B (accept at least 64 characters, any printable character, spaces
+ * included).
+ *
+ * Only NEW passwords are checked: login never validates, so existing
+ * passwords keep working until their owner changes them.
+ */
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
+
+export const PASSWORD_RULES_MESSAGE =
+  `A senha precisa de ${PASSWORD_MIN_LENGTH} a ${PASSWORD_MAX_LENGTH} caracteres, ` +
+  'com letra maiúscula, letra minúscula, número e símbolo.';
+
+/**
+ * Built with `new RegExp` rather than literals: Unicode property escapes need
+ * the `u` flag and an ES2018 target, and the constructor keeps the TypeScript
+ * regex checker out of it regardless of tsconfig's target. Every browser the
+ * app supports handles them at runtime.
+ *
+ * Unicode classes, not [a-z]: "Ç" or "É" count as letters, and a digit is any
+ * decimal digit.
+ */
+const LOWERCASE = new RegExp('\\p{Ll}', 'u');
+const UPPERCASE = new RegExp('\\p{Lu}', 'u');
+const DIGIT = new RegExp('\\p{Nd}', 'u');
+/** Anything that is not a letter, a number or a control character — space included. */
+const SYMBOL = new RegExp('[^\\p{L}\\p{N}\\p{Cc}]', 'u');
+/** Newlines, tabs, NUL…: never typed on purpose, usually a paste accident. */
+const CONTROL = new RegExp('\\p{Cc}', 'u');
+
+/** Code points, so "É" or an emoji count as one character, as the user sees them. */
+const passwordLength = (password: string) => Array.from(password).length;
+
 export interface PasswordRule {
   label: string;
   satisfied: boolean;
 }
 
-/** Drives the live checklist on the register page. */
+/** Drives the live checklist on the password forms. */
 export function describePasswordRules(password: string): PasswordRule[] {
+  const length = passwordLength(password);
   return [
-    { label: '8 a 16 caracteres', satisfied: password.length >= 8 && password.length <= 16 },
-    { label: 'Uma letra minúscula', satisfied: /[a-z]/.test(password) },
-    { label: 'Uma letra maiúscula', satisfied: /[A-Z]/.test(password) },
-    { label: 'Um número', satisfied: /\d/.test(password) },
-    { label: 'Um caractere especial (@ . # $ ! % * ? &)', satisfied: /[@.#$!%*?&]/.test(password) },
+    {
+      label: `${PASSWORD_MIN_LENGTH} a ${PASSWORD_MAX_LENGTH} caracteres`,
+      satisfied: length >= PASSWORD_MIN_LENGTH && length <= PASSWORD_MAX_LENGTH,
+    },
+    { label: 'Uma letra minúscula', satisfied: LOWERCASE.test(password) },
+    { label: 'Uma letra maiúscula', satisfied: UPPERCASE.test(password) },
+    { label: 'Um número', satisfied: DIGIT.test(password) },
+    { label: 'Um símbolo (ex.: @ - _ ! ? ou espaço)', satisfied: SYMBOL.test(password) },
   ];
+}
+
+export function validatePassword(password: string | undefined | null): boolean {
+  if (!password) return false;
+  if (CONTROL.test(password)) return false;
+  return describePasswordRules(password).every((rule) => rule.satisfied);
 }
 
 // ── Documents: CPF & CNPJ ───────────────────────────────────────────────────

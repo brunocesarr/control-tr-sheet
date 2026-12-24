@@ -27,12 +27,18 @@ test.describe('profile', () => {
     const save = page.getByRole('button', { name: 'Alterar senha' });
 
     await page.getByLabel('Senha atual', { exact: true }).fill('Antiga@123');
+
+    // Met the old rule (8–16), but is below the new 12-character minimum.
     await page.getByLabel('Nova senha', { exact: true }).fill('Nova@1234');
-    await page.getByLabel('Confirmar nova senha', { exact: true }).fill('Nova@12345');
+    await page.getByLabel('Confirmar nova senha', { exact: true }).fill('Nova@1234');
+    await expect(save).toBeDisabled();
+
+    await page.getByLabel('Nova senha', { exact: true }).fill('NovaSenha-2026');
+    await page.getByLabel('Confirmar nova senha', { exact: true }).fill('NovaSenha-2027');
     await expect(page.getByText('As senhas não conferem.')).toBeVisible();
     await expect(save).toBeDisabled();
 
-    await page.getByLabel('Confirmar nova senha', { exact: true }).fill('Nova@1234');
+    await page.getByLabel('Confirmar nova senha', { exact: true }).fill('NovaSenha-2026');
     await expect(save).toBeEnabled();
     await page.getByRole('button', { name: 'Limpar' }).click();
     await expect(page.getByLabel('Nova senha', { exact: true })).toHaveValue('');

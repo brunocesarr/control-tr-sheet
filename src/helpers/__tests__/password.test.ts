@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { generatePassword } from '@/helpers/password';
-import { validatePassword } from '@/helpers/validators';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validatePassword } from '@/helpers/validators';
 
 describe('generatePassword', () => {
   it('always meets the password rules', () => {
@@ -10,10 +10,15 @@ describe('generatePassword', () => {
     }
   });
 
-  it('honours the length, clamped to 8–16', () => {
-    expect(generatePassword(10)).toHaveLength(10);
-    expect(generatePassword(4)).toHaveLength(8);
-    expect(generatePassword(40)).toHaveLength(16);
+  it('defaults to the minimum length', () => {
+    expect(generatePassword()).toHaveLength(PASSWORD_MIN_LENGTH);
+  });
+
+  it('honours the length, clamped to the policy limits', () => {
+    expect(generatePassword(20)).toHaveLength(20);
+    expect(generatePassword(4)).toHaveLength(PASSWORD_MIN_LENGTH);
+    expect(generatePassword(500)).toHaveLength(PASSWORD_MAX_LENGTH);
+    expect(generatePassword(Number.NaN)).toHaveLength(PASSWORD_MIN_LENGTH);
   });
 
   it('skips look-alike characters', () => {

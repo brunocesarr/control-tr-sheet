@@ -8,21 +8,28 @@ import { signSessionToken, type SessionClaims } from '@/helpers/jwt';
  * "Usuários" tab (user-access.ts). Transport-agnostic: proxy.ts applies the
  * result to a NextResponse, auth.server.ts to next/headers cookies().
  *
- *   unchanged → claims still match (or the sheet gave no definitive answer).
- *   updated   → role changed: use the new claims and re-issue the cookie.
- *               The new token keeps the ORIGINAL expiry, so a role change
- *               never extends a session.
- *   revoked   → e-mail removed or marked inactive: treat as signed out.
+ *   unchanged  → claims still match the sheet.
+ *   unverified → the sheet gave no definitive answer (read failed or quota
+ *                exhausted). The signed claims are returned so READS keep
+ *                working during an outage, but they may be stale: someone
+ *                blocked a minute ago would still look active. Callers that
+ *                WRITE must refuse this state — proxy.ts answers 503 for
+ *                every state-changing /api/v1 request.
+ *   updated    → role changed: use the new claims and re-issue the cookie.
+ *                The new token keeps the ORIGINAL expiry, so a role change
+ *                never extends a session.
+ *   revoked    → e-mail removed or marked inactive: treat as signed out.
  */
 export type ReconciledSession =
   | { state: 'unchanged'; claims: SessionClaims }
+  | { state: 'unverified'; claims: SessionClaims }
   | { state: 'updated'; claims: SessionClaims; token: string; expiresAt: Date }
   | { state: 'revoked' };
 
 export async function reconcileSession(claims: SessionClaims): Promise<ReconciledSession> {
   const access = await fetchUserAccess(claims.email);
 
-  if (access === 'unknown') return { state: 'unchanged', claims };
+  if (access === 'unknown') return { state: 'unverified', claims };
   if (!access.active) return { state: 'revoked' };
   if (access.isAdmin === claims.isAdmin) return { state: 'unchanged', claims };
 
