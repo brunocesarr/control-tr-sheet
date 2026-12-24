@@ -1,6 +1,7 @@
-import { requireAdmin } from '@/helpers/auth.server';
+import { requireOperator } from '@/helpers/auth.server';
+import { decodeHistoryCursor } from '@/helpers/history-cursor';
 import { ROW_KEY_PATTERN } from '@/helpers/row-identity';
-import { readHistory } from '@/repositories/history.repository';
+import { readHistoryPage } from '@/repositories/history.repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,12 +12,18 @@ const MAX_LIMIT = 1000;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * GET /api/v1/history?limit=300&rowKey=abcd1234&from=2026-12-01&to=2026-12-31
+ * GET /api/v1/history?limit=300&rowKey=abcd1234&from=2026-12-01&to=2026-12-31&cursor=…
+ * Admins and operators.
+ *
  * Newest first. `rowKey` narrows to one record's changes; `from`/`to` are
  * Brasília dates, both included.
+ *
+ * Paging: the body stays a plain array (existing callers keep working). When
+ * there is another page, its cursor comes in the `X-Next-Cursor` header; send
+ * it back as `cursor` with the same filters.
  */
 export async function GET(request: Request) {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   const params = new URL(request.url).searchParams;
@@ -36,9 +43,17 @@ export async function GET(request: Request) {
     return Response.json({ message: 'Datas devem estar no formato AAAA-MM-DD.' }, { status: 400 });
   }
 
+  const rawCursor = params.get('cursor');
+  const cursor = rawCursor ? decodeHistoryCursor(rawCursor) : undefined;
+  if (cursor === null) {
+    return Response.json({ message: 'cursor inválido.' }, { status: 400 });
+  }
+
   try {
-    const entries = await readHistory({ limit, rowKey, from, to });
-    return Response.json(entries, { headers: { 'Cache-Control': 'private, no-store' } });
+    const page = await readHistoryPage({ limit, rowKey, from, to, cursor });
+    const headers: Record<string, string> = { 'Cache-Control': 'private, no-store' };
+    if (page.nextCursor) headers['X-Next-Cursor'] = page.nextCursor;
+    return Response.json(page.entries, { headers });
   } catch (error) {
     console.error('[api/v1/history] GET failed', error);
     return Response.json({ message: 'Não foi possível carregar o histórico.' }, { status: 500 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_RULES_MESSAGE,
   describePasswordRules,
   validateCpf,
   validateEmail,
@@ -108,22 +111,45 @@ describe('validateEmail', () => {
 
 describe('validatePassword', () => {
   it('accepts a compliant password', () => {
-    expect(validatePassword('Senha@123')).toBe(true);
+    expect(validatePassword('Senha@123456')).toBe(true);
   });
 
   it.each([
+    ['any symbol, not only the old list', 'Senha-segura_2026'],
+    ['a passphrase with spaces', 'Minha senha da Fazenda 7'],
+    ['accented letters', 'ÁguaLimpa#2026'],
+    ['exactly the maximum length', `Aa1@${'x'.repeat(PASSWORD_MAX_LENGTH - 4)}`],
+  ])('accepts %s', (_label, password) => {
+    expect(validatePassword(password)).toBe(true);
+  });
+
+  it.each([
+    ['empty', ''],
     ['too short', 'Se@1a'],
-    ['no uppercase', 'senha@123'],
-    ['no digit', 'Senha@abc'],
-    ['no special char', 'Senha1234'],
-    ['too long', 'Senha@1234567890123'],
+    ['one below the minimum', 'Senha@12345'],
+    ['no lowercase', 'SENHA@123456'],
+    ['no uppercase', 'senha@123456'],
+    ['no digit', 'Senha@abcdef'],
+    ['no symbol', 'Senha1234567'],
+    ['too long', `Aa1@${'x'.repeat(PASSWORD_MAX_LENGTH - 3)}`],
+    ['a control character', 'Senha@123456\n'],
   ])('rejects when %s', (_label, password) => {
     expect(validatePassword(password)).toBe(false);
+  });
+
+  it('counts characters as the user sees them', () => {
+    // 11 visible characters, 12 UTF-16 units: still too short.
+    expect(validatePassword('Senha@1234😀')).toBe(false);
   });
 
   it('reports every unmet rule', () => {
     const unmet = describePasswordRules('abc').filter((rule) => !rule.satisfied);
     expect(unmet).toHaveLength(4);
+  });
+
+  it('keeps the message in sync with the limits', () => {
+    expect(PASSWORD_RULES_MESSAGE).toContain(String(PASSWORD_MIN_LENGTH));
+    expect(PASSWORD_RULES_MESSAGE).toContain(String(PASSWORD_MAX_LENGTH));
   });
 });
 

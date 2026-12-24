@@ -35,7 +35,12 @@ import { AuthContext } from '@/contexts/useAuthContext';
 import { fadeUp, springPanel } from '@/helpers/motion';
 import { formatRelativeTime } from '@/helpers/relative-time';
 import { useNow } from '@/hooks/useNow';
-import type { CreateUserInput, ManagedUser, UpdateUserInput } from '@/interfaces/users';
+import type {
+  AssignableRole,
+  CreateUserInput,
+  ManagedUser,
+  UpdateUserInput,
+} from '@/interfaces/users';
 import { createUser, fetchUsers, removeUser, updateUser } from '@/repositories/users.client';
 
 const USERS_QUERY_KEY = ['users'] as const;
@@ -43,8 +48,36 @@ const USERS_QUERY_KEY = ['users'] as const;
 const ROLE_BADGE = {
   owner: { label: 'Dono', className: 'bg-violet-100 text-violet-700' },
   admin: { label: 'Administrador', className: 'bg-emerald-100 text-emerald-700' },
+  operator: { label: 'Operador', className: 'bg-teal-100 text-teal-700' },
   user: { label: 'Usuário', className: 'bg-slate-100 text-slate-700' },
 } as const;
+
+/** The role changes the menu offers: every role but the current one. */
+const ROLE_CHANGES: {
+  role: AssignableRole;
+  label: string;
+  description: string;
+  done: string;
+}[] = [
+  {
+    role: 'admin',
+    label: 'Tornar administrador',
+    description: 'Vê tudo e gerencia usuários',
+    done: 'Agora é administrador.',
+  },
+  {
+    role: 'operator',
+    label: 'Tornar operador',
+    description: 'Marca entregas e edita observações',
+    done: 'Agora é operador.',
+  },
+  {
+    role: 'user',
+    label: 'Tornar usuário',
+    description: 'Perde o acesso ao painel',
+    done: 'Agora é usuário.',
+  },
+];
 
 type Access = 'active' | 'blocked' | 'none';
 
@@ -155,7 +188,9 @@ export default function UsersManager() {
     },
     {
       label: 'Administradores',
-      value: users.filter((user) => user.role !== 'user' && accessOf(user) === 'active').length,
+      value: users.filter(
+        (user) => (user.role === 'owner' || user.role === 'admin') && accessOf(user) === 'active'
+      ).length,
       icon: MdAdminPanelSettings,
       iconClass: 'bg-violet-100 text-violet-700',
     },
@@ -193,32 +228,23 @@ export default function UsersManager() {
         onSelect: () => void run(update({ email: user.email, active: true }), 'Acesso liberado.'),
       });
     }
-    items.push(
-      user.role === 'admin'
-        ? {
-            key: 'role',
-            label: 'Tornar usuário',
-            description: 'Perde o acesso ao painel',
-            icon: MdVerifiedUser,
-            onSelect: () =>
-              void run(update({ email: user.email, role: 'user' }), 'Agora é usuário.'),
-          }
-        : {
-            key: 'role',
-            label: 'Tornar administrador',
-            description: 'Vê o painel e gerencia usuários',
-            icon: MdVerifiedUser,
-            onSelect: () =>
-              void run(update({ email: user.email, role: 'admin' }), 'Agora é administrador.'),
-          },
-      {
-        key: 'password',
-        label: user.hasAccount ? 'Definir nova senha' : 'Criar login',
-        icon: MdKey,
-        disabled: !adminConfigured,
-        onSelect: () => setPasswordFor(user),
-      }
-    );
+    for (const change of ROLE_CHANGES) {
+      if (change.role === user.role) continue;
+      items.push({
+        key: `role-${change.role}`,
+        label: change.label,
+        description: change.description,
+        icon: MdVerifiedUser,
+        onSelect: () => void run(update({ email: user.email, role: change.role }), change.done),
+      });
+    }
+    items.push({
+      key: 'password',
+      label: user.hasAccount ? 'Definir nova senha' : 'Criar login',
+      icon: MdKey,
+      disabled: !adminConfigured,
+      onSelect: () => setPasswordFor(user),
+    });
     if (user.inSheet && user.active) {
       items.push({
         key: 'block',
@@ -478,9 +504,11 @@ export default function UsersManager() {
         <MdInfoOutline aria-hidden className="mt-0.5 shrink-0 text-base text-slate-500" />
         <p>
           O acesso fica na aba <strong className="text-slate-800">Usuários</strong> da planilha e as
-          mudanças valem em até 1 minuto, inclusive para quem já está com o app aberto. O dono do
-          sistema não tem ações porque é definido nas configurações do servidor, e ninguém consegue
-          bloquear, remover ou rebaixar a própria conta.
+          mudanças valem em até 1 minuto, inclusive para quem já está com o app aberto.{' '}
+          <strong className="text-slate-800">Operadores</strong> marcam entregas e editam
+          observações; incluir, corrigir, excluir e importar registros fica com os administradores.
+          O dono do sistema não tem ações porque é definido nas configurações do servidor, e ninguém
+          consegue bloquear, remover ou rebaixar a própria conta.
         </p>
       </aside>
 

@@ -77,6 +77,10 @@ export interface Calls {
   history: string[];
   /** Bodies sent to PATCH /api/v1/sheet/record (corrections). */
   edited: Record<string, unknown>[];
+  /** Bodies sent to PUT /api/v1/settings/season. */
+  settings: { deadline: string | null }[];
+  /** Bodies sent to POST /api/v1/trash (restores). */
+  restored: { id: string }[];
   /** Bodies sent to /api/v1/client-errors. */
   reports: Record<string, unknown>[];
   unexpected: string[];
@@ -93,6 +97,10 @@ export interface FakeSheet {
   allowReports: boolean;
   /** What GET /api/v1/history answers (any query). */
   history: Record<string, unknown>[];
+  /** On-screen season deadline; null = NEXT_PUBLIC_SEASON_DEADLINE applies. */
+  deadlineOverride: string | null;
+  /** What GET /api/v1/trash lists. */
+  trash: Record<string, unknown>[];
 }
 
 export async function mintSession(): Promise<string> {
@@ -204,7 +212,7 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
       sheet.rows.forEach((r, i) => {
         if (i >= index) r.cellRange = `B${Number(r.cellRange.slice(1)) - 1}`;
       });
-      return json(route, { cellRange: body.cellRange, deleted: true });
+      return json(route, { cellRange: body.cellRange, deleted: true, trashed: true });
     }
     if (request.method() !== 'PATCH') return route.abort();
 
@@ -359,6 +367,55 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
     });
   });
 
+  // Freshness poll (SheetRevisionWatcher): no Redis in tests, so it stops
+  // after the first answer.
+  await page.route('**/api/v1/sheet/revision', (route) =>
+    json(route, { enabled: false, revision: null })
+  );
+
+  // Season deadline: no on-screen override by default, so the countdown
+  // comes from NEXT_PUBLIC_SEASON_DEADLINE exactly as before.
+  await page.route('**/api/v1/settings/season', (route, request) => {
+    if (request.method() === 'PUT') {
+      const body = parseBody(request) as Calls['settings'][number];
+      sheet.calls.settings.push(body);
+      sheet.deadlineOverride = body.deadline;
+    }
+    return json(route, {
+      override: sheet.deadlineOverride,
+      editable: true,
+      updatedAt: sheet.deadlineOverride ? '2026-12-24T12:00:00.000Z' : null,
+      updatedBy: sheet.deadlineOverride ? USER.name : null,
+    });
+  });
+
+  // Trash: empty unless a test fills `sheet.trash`.
+  await page.route('**/api/v1/trash', (route, request) => {
+    if (request.method() === 'POST') {
+      const body = parseBody(request) as Calls['restored'][number];
+      sheet.calls.restored.push(body);
+      const index = sheet.trash.findIndex((item) => item.id === body.id);
+      if (index < 0) {
+        return json(route, { message: 'Este registro não está mais na lixeira.' }, 404);
+      }
+      const [item] = sheet.trash.splice(index, 1);
+      const line = Math.max(...sheet.rows.map((r) => Number(r.cellRange.slice(1)))) + 1;
+      const restored: FakeRow = {
+        cellRange: `B${line}`,
+        rowKey: line.toString(16).padStart(8, '0'),
+        ...statusOf(item?.hasDone === true),
+        cpf: String(item?.cpf ?? ''),
+        name: String(item?.name ?? ''),
+        cib: item?.cib ? String(item.cib) : undefined,
+        imovelRural: item?.imovelRural ? String(item.imovelRural) : undefined,
+        observations: item?.observations ? String(item.observations) : undefined,
+      };
+      sheet.rows.push(restored);
+      return json(route, restored, 201);
+    }
+    return json(route, { enabled: true, retentionDays: 30, items: sheet.trash });
+  });
+
   // Error reports: recorded, so a test can assert what would be logged.
   await page.route('**/api/v1/client-errors', (route, request) => {
     sheet.calls.reports.push(parseBody(request) as Record<string, unknown>);
@@ -392,6 +449,8 @@ export const test = base.extend<{ sheet: FakeSheet }>({
         history: [],
         imported: [],
         archive: [],
+        settings: [],
+        restored: [],
         reports: [],
         unexpected: [],
       },
@@ -413,6 +472,8 @@ export const test = base.extend<{ sheet: FakeSheet }>({
           rowKey: '00000003',
         },
       ],
+      deadlineOverride: null,
+      trash: [],
     };
     await context.addCookies([
       { name: E2E_SESSION_COOKIE, value: await mintSession(), url: E2E_BASE_URL, httpOnly: true },

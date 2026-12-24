@@ -1,23 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
+import { buildContentSecurityPolicy, createNonce, NONCE_HEADER } from '@/helpers/csp';
 import { sessionCookieOptions, verifySessionToken } from '@/helpers/jwt';
+import { consumeRateLimit, type RateLimitResult, type RateLimitRule } from '@/helpers/rate-limit';
 import { isCrossSiteWrite } from '@/helpers/request-origin';
+import { canOperate, sessionRoleOfClaims } from '@/helpers/roles';
 import { reconcileSession } from '@/helpers/session-access';
-
-/**
- * Next.js 16 renamed `middleware.ts` → `proxy.ts` to signal that this is a
- * network boundary, not an Express-style pipeline. What that changed for us:
- *
- *   • The export MUST be named `proxy` (or be the default export).
- *   • It runs on the NODE.JS runtime. Edge is unavailable here, and setting
- *     `runtime` in this file throws.
- *   • Node runtime means `jose` uses native crypto — no WebCrypto-only
- *     constraint and no Edge polyfills.
- *
- * Keep this thin: signature verification, a fresh role check and redirects.
- * Route handlers still call requireAdmin() independently (defence in depth).
- */
 
 /** Require a valid session. */
 const AUTHENTICATED_ROUTES = [
@@ -29,38 +18,99 @@ const AUTHENTICATED_ROUTES = [
   '/profile',
 ] as const;
 
+/** Require a valid session AND the operator or admin role. */
+const OPERATOR_ROUTES = ['/home', '/registros', '/history'] as const;
+
 /** Require a valid session AND the admin role. */
-const ADMIN_ONLY_ROUTES = ['/home', '/registros', '/history', '/users', '/arquivo'] as const;
+const ADMIN_ONLY_ROUTES = ['/users', '/arquivo'] as const;
 
 /** Redirect away if already signed in. */
 const GUEST_ONLY_ROUTES = ['/login'] as const;
 
-/**
- * API routes that must bypass session verification entirely.
- *
- *   • /api/v1/auth/session — this is HOW a session is obtained. Gating it
- *     behind a session would be circular.
- *
- *   • /api/v1/health — must answer even when the auth layer is degraded,
- *     otherwise the probe cannot report the outage it exists to detect.
- *     Returns only liveness booleans, no data.
- *
- * These are checked BEFORE token verification: it is wasted crypto on traffic
- * that will never use a session, and health polling is the most frequent
- * request this app serves.
- */
 const PUBLIC_API_ROUTES = ['/api/v1/auth/session', '/api/v1/health'] as const;
 
-/** Exact match, or a path segment beneath the route (never a bare prefix). */
+/**
+ * Writes that must keep working while the "Usuários" tab is unreadable.
+ * Error reports are exactly what an outage produces; refusing them would
+ * blind the monitoring when it matters most. They change no data, and the
+ * route has its own limiter.
+ */
+const FAIL_OPEN_WRITE_ROUTES = ['/api/v1/client-errors'] as const;
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Seconds; the users-tab failure cache in user-access.ts lasts 15 s. */
+const ACCESS_RETRY_AFTER_SECONDS = '15';
+
+const IS_DEV = process.env.NODE_ENV !== 'production';
+
+/**
+ * Abuse limits. Sized well above a person working fast (bulk actions are a
+ * single request) and well below a script.
+ *
+ *   login   → per IP: every attempt verifies a token and reads the users tab.
+ *   import  → per user: up to 500 rows per request.
+ *   archive → per user: closing a season snapshots and rewrites the sheet.
+ *   users   → per user: each call reaches Firebase and the sheet.
+ *   write   → per user: everything else that changes data.
+ */
+const RATE_LIMITS = {
+  login: { name: 'login', limit: 10, windowSeconds: 60 },
+  import: { name: 'import', limit: 10, windowSeconds: 600 },
+  archive: { name: 'archive', limit: 10, windowSeconds: 600 },
+  users: { name: 'users', limit: 30, windowSeconds: 600 },
+  write: { name: 'write', limit: 120, windowSeconds: 60 },
+} as const satisfies Record<string, RateLimitRule>;
+
 const matches = (pathname: string, routes: readonly string[]) =>
   routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
 
+/** Where a signed-in person lands: the overview if they may see it, else the profile. */
+const homeFor = (claims: Parameters<typeof sessionRoleOfClaims>[0]) =>
+  canOperate(sessionRoleOfClaims(claims)) ? '/home' : '/profile';
+
+function writeRuleFor(pathname: string): RateLimitRule {
+  if (matches(pathname, ['/api/v1/sheet/import'])) return RATE_LIMITS.import;
+  if (matches(pathname, ['/api/v1/archive'])) return RATE_LIMITS.archive;
+  if (matches(pathname, ['/api/v1/users'])) return RATE_LIMITS.users;
+  return RATE_LIMITS.write;
+}
+
+/** On Vercel `x-real-ip` is set by the platform; elsewhere the first forwarded hop. */
+function clientIp(request: NextRequest): string {
+  const real = request.headers.get('x-real-ip')?.trim();
+  if (real) return real;
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return forwarded || 'unknown';
+}
+
+function tooManyRequests(result: RateLimitResult): NextResponse {
+  return NextResponse.json(
+    {
+      message: `Muitas tentativas seguidas. Aguarde ${result.retryAfterSeconds} s e tente de novo.`,
+    },
+    { status: 429, headers: { 'Retry-After': String(result.retryAfterSeconds) } }
+  );
+}
+
 /**
- * Sends the user to /login, remembering where they were going. A token that
- * was present means the session ended mid-use (expired, forged or revoked),
- * which the login page surfaces as a banner; the stale cookie is cleared so
- * the redirect cannot loop.
+ * Lets a page render with a fresh nonce (helpers/csp.ts). The policy goes on
+ * the request, where Next reads the nonce to stamp its scripts, and on the
+ * response, where the browser enforces it. A client-sent x-nonce is replaced.
  */
+function pageResponse(request: NextRequest): NextResponse {
+  const nonce = createNonce();
+  const policy = buildContentSecurityPolicy(nonce, { isDev: IS_DEV });
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(NONCE_HEADER, nonce);
+  requestHeaders.set('Content-Security-Policy', policy);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
+}
+
 function redirectToLogin(request: NextRequest, token: string | undefined): NextResponse {
   const { pathname, search } = request.nextUrl;
   const loginUrl = new URL('/login', request.url);
@@ -72,79 +122,108 @@ function redirectToLogin(request: NextRequest, token: string | undefined): NextR
   return response;
 }
 
+/**
+ * State-changing API calls are rate limited per user, then re-check access
+ * (the "Usuários" tab and the revocation list) BEFORE reaching the route
+ * handler, failing closed:
+ *
+ *   revoked    → 401 and the cookie is cleared (the client's session-expired
+ *                listener sends the user to /login).
+ *   unverified → 503. A blocked user must not keep writing just because the
+ *                sheet is briefly unreadable; refusing a write is recoverable,
+ *                a write by someone who lost access is not.
+ *
+ * Role checks stay in the route handlers (requireAdmin / requireOperator).
+ */
+async function guardApiWrite(
+  request: NextRequest,
+  claims: NonNullable<Awaited<ReturnType<typeof verifySessionToken>>>
+): Promise<NextResponse | null> {
+  const { pathname } = request.nextUrl;
+  if (READ_METHODS.has(request.method.toUpperCase())) return null;
+  if (matches(pathname, FAIL_OPEN_WRITE_ROUTES)) return null;
+
+  const limited = await consumeRateLimit(writeRuleFor(pathname), claims.sub);
+  if (!limited.allowed) return tooManyRequests(limited);
+
+  const session = await reconcileSession(claims);
+
+  if (session.state === 'revoked') {
+    const response = NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+    response.cookies.delete(SESSION_COOKIE_NAME);
+    return response;
+  }
+
+  if (session.state === 'unverified') {
+    return NextResponse.json(
+      { message: 'Não foi possível confirmar seu acesso agora. Tente novamente em instantes.' },
+      { status: 503, headers: { 'Retry-After': ACCESS_RETRY_AFTER_SECONDS } }
+    );
+  }
+
+  return null;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isApi = pathname.startsWith('/api/');
 
-  // ── 0. Cross-site writes — refused before anything else ────────────────
-  // Covers the public session route too: a forged POST must not be able to
-  // log someone into another account, nor a forged DELETE log them out.
-  if (pathname.startsWith('/api/') && isCrossSiteWrite(request.method, request.headers)) {
+  if (isApi && isCrossSiteWrite(request.method, request.headers)) {
     return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
   }
 
-  // ── 1. Public API routes — short-circuit before any token work ──────────
+  // Before the public-route shortcut: login is public, and that is the point.
+  if (pathname === '/api/v1/auth/session' && request.method.toUpperCase() === 'POST') {
+    const limited = await consumeRateLimit(RATE_LIMITS.login, clientIp(request));
+    if (!limited.allowed) return tooManyRequests(limited);
+  }
+
   if (matches(pathname, PUBLIC_API_ROUTES)) {
     return NextResponse.next();
   }
 
-  // ── 2. Root redirect ────────────────────────────────────────────────────
-  // Non-admins are bounced onward to /profile by the admin gate below.
   if (pathname === '/') {
     return NextResponse.redirect(new URL('/home', request.url));
   }
 
-  // ── 2b. Old list links ──────────────────────────────────────────────────
-  // The list used to live at /home (/home?busca=…&status=…). Shared and
-  // bookmarked links keep working: a filtered /home goes to /registros.
   if (pathname === '/home' && /(?:^|[?&])(?:busca|status|pagina)=/.test(request.nextUrl.search)) {
     const target = request.nextUrl.clone();
     target.pathname = '/registros';
     return NextResponse.redirect(target);
   }
 
-  // ── 3. Verify the session cookie ────────────────────────────────────────
-  // verifySessionToken checks the HS256 signature, issuer, audience and expiry,
-  // and pins the algorithm. It returns null on ANY failure, so a tampered or
-  // unsigned token is indistinguishable from no token at all. This is the fix
-  // for the original jwt-decode implementation, which only base64-decoded and
-  // therefore trusted a forgeable `isAdmin` claim.
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const claims = await verifySessionToken(token);
 
-  // ── 4. Protected API routes ─────────────────────────────────────────────
   if (pathname.startsWith('/api/v1')) {
     if (!claims) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
-    // Authorisation (the admin check, with a fresh role from the sheet) stays
-    // in the route handlers via requireAdmin(), so a proxy misconfiguration
-    // alone cannot expose data.
-    return NextResponse.next();
+    const refusal = await guardApiWrite(request, claims);
+    return refusal ?? NextResponse.next();
   }
 
-  // ── 5. Guest-only pages ─────────────────────────────────────────────────
-  // Using the signed role here is fine: if it is stale, /home reconciles below.
   if (claims && matches(pathname, GUEST_ONLY_ROUTES)) {
-    return NextResponse.redirect(new URL(claims.isAdmin ? '/home' : '/profile', request.url));
+    return NextResponse.redirect(new URL(homeFor(claims), request.url));
   }
 
-  // ── 6. Authenticated pages ──────────────────────────────────────────────
   if (matches(pathname, AUTHENTICATED_ROUTES)) {
     if (!claims) return redirectToLogin(request, token);
 
-    // The signed role can be up to a session old. Reconcile it with the
-    // "Usuários" tab (cached ~60 s, falls back to the claims if the sheet
-    // cannot be read), so changing a role or blocking a user takes effect in
-    // about a minute instead of at the next renewal.
+    // Pages fail OPEN on 'unverified' (signed claims are used): reading the
+    // dashboard during a sheet outage is fine, and every write it triggers
+    // goes through guardApiWrite above.
     const session = await reconcileSession(claims);
     if (session.state === 'revoked') return redirectToLogin(request, token);
 
-    // Admin gating happens here rather than in a useEffect on the page, which
-    // is what removed the flash of dashboard content non-admins used to see.
-    const response =
-      matches(pathname, ADMIN_ONLY_ROUTES) && !session.claims.isAdmin
-        ? NextResponse.redirect(new URL('/profile', request.url))
-        : NextResponse.next();
+    const role = sessionRoleOfClaims(session.claims);
+    const refused =
+      (matches(pathname, ADMIN_ONLY_ROUTES) && role !== 'admin') ||
+      (matches(pathname, OPERATOR_ROUTES) && !canOperate(role));
+
+    const response = refused
+      ? NextResponse.redirect(new URL(homeFor(session.claims), request.url))
+      : pageResponse(request);
 
     if (session.state === 'updated') {
       response.cookies.set(
@@ -156,28 +235,17 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  return NextResponse.next();
+  // Any other page (login, 404…) still gets the nonce policy.
+  return isApi ? NextResponse.next() : pageResponse(request);
 }
 
+/**
+ * Every request except build assets and public files, so every page gets the
+ * nonce policy. Those files need none: CSP only governs documents and
+ * workers (sw.js and offline.html get a static policy in next.config.ts).
+ */
 export const config = {
-  /**
-   * Only these paths invoke the proxy. Everything else — static assets,
-   * _next/*, favicon — skips it entirely.
-   *
-   * /api/v1/:path* is matched broadly and the public routes are filtered inside
-   * the function. A negative-lookahead matcher could exclude them here, but the
-   * regex becomes unreadable and easy to break silently; an explicit allowlist
-   * in code is far easier to audit.
-   */
   matcher: [
-    '/',
-    '/login',
-    '/home/:path*',
-    '/registros/:path*',
-    '/history/:path*',
-    '/users/:path*',
-    '/arquivo/:path*',
-    '/profile/:path*',
-    '/api/v1/:path*',
+    '/((?!_next/static|_next/image|favicon\\.ico|apple-icon\\.png|sw\\.js|offline\\.html|icons/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif|txt|xml|woff2?)$).*)',
   ],
 };

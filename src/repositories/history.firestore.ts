@@ -3,13 +3,19 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  FirestoreError,
   decodeValue,
+  documentId,
+  documentName,
   getDocument,
   queryDocuments,
   setDocuments,
+  type CursorValue,
   type FirestoreDocument,
   type FirestoreFields,
+  type OrderBy,
 } from '@/helpers/firestore';
+import { encodeHistoryCursor, type HistoryCursor } from '@/helpers/history-cursor';
 import type { HistoryAction, HistoryEntry } from '@/interfaces/history';
 
 /**
@@ -22,6 +28,17 @@ export const HISTORY_COLLECTION = 'history';
 /** Marker written once the spreadsheet tab has been copied over. */
 const META_COLLECTION = 'meta';
 const IMPORT_MARKER = 'history-import';
+
+/** Newest first, document name as tie-breaker (entries of one bulk action share `at`). */
+const NEWEST_FIRST: readonly OrderBy[] = [
+  { field: 'at', direction: 'DESCENDING' },
+  { field: '__name__', direction: 'DESCENDING' },
+];
+
+/** How long to keep using the slow path after finding the composite index missing. */
+const INDEX_RETRY_MS = 10 * 60_000;
+/** Cap for the slow path: one record's log is short. */
+const FALLBACK_LIMIT = 1000;
 
 /** 'YYYY-MM-DD HH:mm:ss' in Brasília (UTC-3, no DST since 2019) → Date. */
 export function brasiliaTextToDate(text: string): Date | null {
@@ -73,13 +90,21 @@ export function fromDocument(document: FirestoreDocument): HistoryEntry {
 
 /**
  * Query for a page of history. `from`/`to` are Brasília dates
- * ('YYYY-MM-DD'), both included.
+ * ('YYYY-MM-DD'), both included; they do not apply with `rowKey`.
+ * `cursor` resumes after the last entry of the previous page.
  */
 export interface HistoryQuery {
   limit: number;
   rowKey?: string;
   from?: string;
   to?: string;
+  cursor?: HistoryCursor;
+}
+
+export interface HistoryPage {
+  entries: HistoryEntry[];
+  /** Opaque; null when this is the last page. */
+  nextCursor: string | null;
 }
 
 /** Midnight in Brasília of `day` (+ `addDays`), or undefined. */
@@ -115,28 +140,100 @@ export async function appendHistoryToFirestore(entries: readonly HistoryEntry[])
   );
 }
 
-/** Newest first. `rowKey` narrows to one record. */
-export async function readHistoryFromFirestore({
+function cursorValues(cursor: HistoryCursor | undefined): readonly CursorValue[] | undefined {
+  if (!cursor) return undefined;
+  return [new Date(cursor.at), { reference: documentName(HISTORY_COLLECTION, cursor.id) }];
+}
+
+/** `documents` was fetched with limit + 1: one extra means there is a next page. */
+function toPage(documents: readonly FirestoreDocument[], limit: number): HistoryPage {
+  const page = documents.slice(0, limit);
+  const last = page[page.length - 1];
+  const lastAt = last ? decodeValue(last.fields?.at) : null;
+  const hasMore = documents.length > limit;
+  return {
+    entries: page.map(fromDocument),
+    nextCursor:
+      hasMore && last && typeof lastAt === 'string'
+        ? encodeHistoryCursor({ at: lastAt, id: documentId(last) })
+        : null,
+  };
+}
+
+let indexMissingAt = 0;
+const isMissingIndex = (error: unknown) =>
+  error instanceof FirestoreError && error.code === 'FAILED_PRECONDITION';
+
+/**
+ * One record's changes. Uses the composite index (rowKey, at desc) from
+ * firestore.indexes.json; until it is deployed, falls back to the old
+ * in-memory sort (no paging) and retries the index every 10 minutes.
+ */
+async function readRecordHistory(
+  rowKey: string,
+  limit: number,
+  cursor: HistoryCursor | undefined
+): Promise<HistoryPage> {
+  if (Date.now() - indexMissingAt > INDEX_RETRY_MS) {
+    try {
+      const documents = await queryDocuments(HISTORY_COLLECTION, {
+        where: { rowKey },
+        orderBy: NEWEST_FIRST,
+        startAfter: cursorValues(cursor),
+        limit: limit + 1,
+      });
+      indexMissingAt = 0;
+      return toPage(documents, limit);
+    } catch (error) {
+      if (!isMissingIndex(error)) throw error;
+      indexMissingAt = Date.now();
+      console.warn(
+        '[history] composite index (rowKey, at desc) missing: deploy firestore.indexes.json ' +
+          '(firebase deploy --only firestore:indexes). Using the in-memory fallback.'
+      );
+    }
+  }
+
+  // The fallback cannot resume from a cursor; its single page is everything.
+  if (cursor) return { entries: [], nextCursor: null };
+
+  const documents = await queryDocuments(HISTORY_COLLECTION, {
+    where: { rowKey },
+    limit: FALLBACK_LIMIT,
+  });
+  const entries = documents
+    .map(fromDocument)
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+    .slice(0, limit);
+  return { entries, nextCursor: null };
+}
+
+/** One page, newest first, with the cursor for the next one. `rowKey` narrows to one record. */
+export async function readHistoryPageFromFirestore({
   limit,
   rowKey,
   from,
   to,
-}: HistoryQuery): Promise<HistoryEntry[]> {
-  if (rowKey) {
-    // Equality alone needs no composite index; one record's log is short,
-    // so sorting it here is cheap.
-    const documents = await queryDocuments(HISTORY_COLLECTION, { where: { rowKey }, limit: 1000 });
-    return documents
-      .map(fromDocument)
-      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
-      .slice(0, limit);
-  }
+  cursor,
+}: HistoryQuery): Promise<HistoryPage> {
+  if (rowKey) return readRecordHistory(rowKey, limit, cursor);
+
+  // Range and ordering on `at` (+ __name__): served by the single-field index.
   const documents = await queryDocuments(HISTORY_COLLECTION, {
-    orderBy: { field: 'at', direction: 'DESCENDING' },
+    orderBy: NEWEST_FIRST,
     range: { field: 'at', from: dayStart(from), to: dayStart(to, 1) },
-    limit,
+    startAfter: cursorValues(cursor),
+    limit: limit + 1,
   });
-  return documents.map(fromDocument);
+  return toPage(documents, limit);
+}
+
+/**
+ * Newest first. `rowKey` narrows to one record. The entries of one page:
+ * the original contract, kept for callers that do not page.
+ */
+export async function readHistoryFromFirestore(query: HistoryQuery): Promise<HistoryEntry[]> {
+  return (await readHistoryPageFromFirestore(query)).entries;
 }
 
 let importChecked: Promise<void> | null = null;

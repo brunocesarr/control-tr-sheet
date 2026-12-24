@@ -2,7 +2,8 @@ import 'server-only';
 
 import { randomUUID } from 'node:crypto';
 
-import { serverEnv, type RedisRestConfig } from '@/configs/env.server';
+import type { RedisRestConfig } from '@/configs/env.server';
+import { redisConfig, runRedis } from '@/helpers/redis-rest';
 import { WriteLockUnavailableError } from '@/helpers/write-lock-errors';
 
 /**
@@ -19,12 +20,19 @@ import { WriteLockUnavailableError } from '@/helpers/write-lock-errors';
  * assertRowIdentity() remains the protection against that.
  *
  * ── How ─────────────────────────────────────────────────────────────────────
- * Classic single-node Redis lock over the Upstash REST API (plain fetch, no
- * SDK dependency):
+ * Classic single-node Redis lock over the Upstash REST API:
  *   acquire: SET key <random token> NX PX <ttl>
  *   release: EVAL — delete only if the value is still OUR token, so a lock
  *            that expired and was re-acquired by someone else is never freed
  *            by us.
+ *
+ * ── Write revision ──────────────────────────────────────────────────────────
+ * The release script also INCRs a revision counter per lock name, in the same
+ * round trip. Every write made by this app under lock "X" therefore moves
+ * revision "X", which lets readers know cheaply that their copy is stale
+ * (repositories/sheet-cache.ts, GET /api/v1/sheet/revision). It is bumped
+ * even when the task threw: a failed task may have written part of its cells.
+ * Edits made directly in Google Sheets do NOT move it.
  *
  * ── Failure policy ──────────────────────────────────────────────────────────
  *   • Backend not configured → run the task anyway (per-instance ordering
@@ -37,39 +45,16 @@ import { WriteLockUnavailableError } from '@/helpers/write-lock-errors';
 const LOCK_TTL_MS = 60_000;
 /** Longest a request waits for the lock before answering 503. */
 const ACQUIRE_TIMEOUT_MS = 15_000;
-const REQUEST_TIMEOUT_MS = 3_000;
 const RETRY_MIN_MS = 75;
 const RETRY_MAX_MS = 750;
 
 const KEY_PREFIX = 'control-tr-sheet:lock:';
+const REVISION_PREFIX = 'control-tr-sheet:rev:';
 
+/** KEYS[1] = lock, KEYS[2] = revision, ARGV[1] = our token. */
 const RELEASE_SCRIPT =
+  'redis.call("incr", KEYS[2]) ' +
   'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end';
-
-type RedisCommand = readonly string[];
-
-async function runRedis(config: RedisRestConfig, command: RedisCommand): Promise<unknown> {
-  const response = await fetch(config.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(command),
-    cache: 'no-store',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  const body = (await response.json().catch(() => null)) as {
-    result?: unknown;
-    error?: string;
-  } | null;
-
-  if (!response.ok || !body || typeof body.error === 'string') {
-    throw new Error(`Redis respondeu ${response.status}${body?.error ? `: ${body.error}` : ''}`);
-  }
-  return body.result;
-}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -82,6 +67,15 @@ function warnMissingBackendOnce(): void {
       'spreadsheet writes are serialised per instance only. Concurrent instances rely ' +
       'solely on the row identity check.'
   );
+}
+
+/** Redis key holding the write revision of lock `name`. */
+export const writeRevisionKey = (name: string): string => `${REVISION_PREFIX}${name}`;
+
+/** A Redis reply → a non-negative revision (missing key → 0). */
+export function toRevision(value: unknown): number {
+  const revision = Number(value ?? 0);
+  return Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
 }
 
 async function acquire(config: RedisRestConfig, key: string, token: string): Promise<void> {
@@ -106,22 +100,29 @@ async function acquire(config: RedisRestConfig, key: string, token: string): Pro
   }
 }
 
-async function release(config: RedisRestConfig, key: string, token: string): Promise<void> {
+async function release(
+  config: RedisRestConfig,
+  key: string,
+  revisionKey: string,
+  token: string
+): Promise<void> {
   try {
-    await runRedis(config, ['EVAL', RELEASE_SCRIPT, '1', key, token]);
+    await runRedis(config, ['EVAL', RELEASE_SCRIPT, '2', key, revisionKey, token]);
   } catch (error) {
     // Not fatal: the TTL frees the lock. Logged because a pattern of these
-    // means writes are waiting up to LOCK_TTL_MS for nothing.
+    // means writes are waiting up to LOCK_TTL_MS for nothing, and readers may
+    // keep a cached copy until it expires.
     console.warn('[write-lock] release failed; lock will expire via TTL.', error);
   }
 }
 
 /**
- * Runs `task` while holding the named lock across all instances.
+ * Runs `task` while holding the named lock across all instances, then moves
+ * the lock's write revision.
  * Throws WriteLockUnavailableError (→ 503) when the lock cannot be obtained.
  */
 export async function withWriteLock<T>(name: string, task: () => Promise<T>): Promise<T> {
-  const config = serverEnv.redisRest ?? null;
+  const config = redisConfig();
   if (!config) {
     warnMissingBackendOnce();
     return task();
@@ -134,6 +135,16 @@ export async function withWriteLock<T>(name: string, task: () => Promise<T>): Pr
   try {
     return await task();
   } finally {
-    await release(config, key, token);
+    await release(config, key, writeRevisionKey(name), token);
   }
+}
+
+/**
+ * Current write revision of lock `name`, or null without a Redis backend
+ * (a per-instance counter would mean nothing to the other instances).
+ */
+export async function readWriteRevision(name: string): Promise<number | null> {
+  const config = redisConfig();
+  if (!config) return null;
+  return toRevision(await runRedis(config, ['GET', writeRevisionKey(name)]));
 }

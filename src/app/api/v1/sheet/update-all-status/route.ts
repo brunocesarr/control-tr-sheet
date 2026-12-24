@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/helpers/auth.server';
+import { jsonError, requireOperator } from '@/helpers/auth.server';
 import { RowMismatchError } from '@/helpers/row-identity';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { getSheet, updateAllStatus, type RowTarget } from '@/repositories/google.repository';
@@ -18,8 +18,9 @@ const MAX_SELECTION = 500;
  * POST /api/v1/sheet/update-all-status
  * Body: { hasDone: boolean, targets?: { cellRange, rowKey }[] }
  *
- * Without `targets` every row is targeted (the season reset). With `targets`
- * only that subset is: the dashboard's selection bar.
+ * Without `targets` every row is targeted (the season reset): admin only.
+ * With `targets` only that subset is: the dashboard's selection bar, open to
+ * operators too.
  *
  * Each target carries the identity the client saw. If a selected row no
  * longer holds that record (rows moved in Google Sheets), the whole request is
@@ -28,7 +29,7 @@ const MAX_SELECTION = 500;
  * Either way rows already in the target state are diffed out before writing.
  */
 export async function POST(request: Request) {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   try {
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
       return Response.json({ message: 'hasDone deve ser booleano.' }, { status: 400 });
     }
     const hasDone = body.hasDone;
+
+    if (body.targets === undefined && !guard.isAdmin) {
+      return jsonError('Só administradores podem mudar o status de todos os registros.', 403);
+    }
 
     let selection: Map<string, string> | null = null;
     if (body.targets !== undefined) {

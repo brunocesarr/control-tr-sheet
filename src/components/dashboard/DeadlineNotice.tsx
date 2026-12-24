@@ -1,11 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useContext, useMemo } from 'react';
 import { MdErrorOutline, MdEvent, MdWarningAmber } from 'react-icons/md';
 
-import { clientEnv } from '@/configs/env.client';
+import { AuthContext } from '@/contexts/useAuthContext';
 import { SheetContext } from '@/contexts/useSheetContext';
 import { computeDeadlineStatus, formatIsoDate, type DeadlineLevel } from '@/helpers/delivery-pace';
+import { useSeasonDeadline } from '@/hooks/useSeasonDeadline';
 
 const PILL: Record<DeadlineLevel, string> = {
   calm: 'bg-slate-100 text-slate-700',
@@ -23,13 +25,15 @@ function daysLabel(days: number): string {
 }
 
 /**
- * Countdown to the season deadline (NEXT_PUBLIC_SEASON_DEADLINE), with an
- * alert line once it is close, passed, or out of reach at the current pace.
- * Renders nothing when no deadline is configured.
+ * Countdown to the season deadline (set on /arquivo, or
+ * NEXT_PUBLIC_SEASON_DEADLINE), with an alert line once it is close, passed,
+ * or out of reach at the current pace. Renders nothing when no deadline is
+ * configured.
  */
 export default function DeadlineNotice() {
   const { stats, deliveryPace, isLoading } = useContext(SheetContext);
-  const deadline = clientEnv.seasonDeadline;
+  const { isAdmin } = useContext(AuthContext);
+  const deadline = useSeasonDeadline();
 
   const status = useMemo(
     () => (deadline ? computeDeadlineStatus(deadline, stats.pending, deliveryPace) : null),
@@ -54,14 +58,23 @@ export default function DeadlineNotice() {
   const Icon = alert?.tone === 'red' ? MdErrorOutline : MdWarningAmber;
   return (
     <div className="flex flex-col gap-2">
-      <p
-        className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${PILL[status.level]}`}>
-        <MdEvent aria-hidden className="text-sm" />
-        <span>
-          Prazo {formatIsoDate(status.deadline)} ·{' '}
-          {status.level === 'done' ? 'tudo entregue' : daysLabel(status.daysLeft)}
-        </span>
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p
+          className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${PILL[status.level]}`}>
+          <MdEvent aria-hidden className="text-sm" />
+          <span>
+            Prazo {formatIsoDate(status.deadline)} ·{' '}
+            {status.level === 'done' ? 'tudo entregue' : daysLabel(status.daysLeft)}
+          </span>
+        </p>
+        {isAdmin && (
+          <Link
+            href="/arquivo#prazo"
+            className="rounded text-xs font-medium text-slate-500 underline-offset-2 focus-ring hover:text-slate-800 hover:underline">
+            Alterar prazo
+          </Link>
+        )}
+      </div>
       {alert && (
         <p
           role="status"

@@ -6,6 +6,7 @@ import KpiCards from '@/components/dashboard/KpiCards';
 import ProducerBanner from '@/components/dashboard/ProducerBanner';
 import RecordsView from '@/components/dashboard/RecordsView';
 import SelectionBar from '@/components/dashboard/SelectionBar';
+import SheetRevisionWatcher from '@/components/dashboard/SheetRevisionWatcher';
 import FilterSection from '@/components/FilterSection';
 import Navbar from '@/components/Navbar';
 import SheetProvider from '@/contexts/useSheetContext';
@@ -21,6 +22,7 @@ export default function RecordsPage() {
   return (
     <QueryProvider>
       <SheetProvider>
+        <SheetRevisionWatcher />
         <main className="flex min-h-full flex-col bg-slate-50">
           <Navbar eyebrow="Temporada atual" actions={<DashboardActions />}>
             Registros

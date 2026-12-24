@@ -5,7 +5,7 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock('@/configs/env.server', () => ({ serverEnv: env }));
 
-import { withWriteLock } from '@/helpers/write-lock';
+import { readWriteRevision, toRevision, withWriteLock } from '@/helpers/write-lock';
 import { WriteLockUnavailableError } from '@/helpers/write-lock-errors';
 
 const redisReply = (result: unknown, status = 200) =>
@@ -35,7 +35,7 @@ describe('withWriteLock', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('acquires with SET NX PX and releases with a token-checked EVAL', async () => {
+  it('acquires with SET NX PX and releases with a token-checked EVAL that bumps the revision', async () => {
     env.redisRest = { url: 'https://redis.test', token: 'tkn' };
     fetchMock.mockResolvedValueOnce(redisReply('OK')).mockResolvedValueOnce(redisReply(1));
 
@@ -48,10 +48,12 @@ describe('withWriteLock', () => {
     expect(acquire.slice(0, 2)).toEqual(['SET', 'control-tr-sheet:lock:t']);
     expect(acquire).toContain('NX');
     expect(release[0]).toBe('EVAL');
-    expect(release[4]).toBe(acquire[2]); // same random token
+    expect(release[1]).toContain('incr');
+    expect(release.slice(2, 5)).toEqual(['2', 'control-tr-sheet:lock:t', 'control-tr-sheet:rev:t']);
+    expect(release[5]).toBe(acquire[2]); // same random token
   });
 
-  it('releases the lock even when the task throws', async () => {
+  it('releases the lock (and bumps the revision) even when the task throws', async () => {
     env.redisRest = { url: 'https://redis.test', token: 'tkn' };
     fetchMock.mockResolvedValueOnce(redisReply('OK')).mockResolvedValueOnce(redisReply(1));
 
@@ -61,6 +63,7 @@ describe('withWriteLock', () => {
       })
     ).rejects.toThrow('boom');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(bodyOf(fetchMock.mock.calls[1]!)[0]).toBe('EVAL');
   });
 
   it('fails closed when Redis is unreachable', async () => {
@@ -83,5 +86,40 @@ describe('withWriteLock', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     await assertion;
     expect(task).not.toHaveBeenCalled();
+  });
+});
+
+describe('readWriteRevision', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    env.redisRest = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is null without a Redis backend', async () => {
+    await expect(readWriteRevision('t')).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reads the revision key, treating a missing key as 0', async () => {
+    env.redisRest = { url: 'https://redis.test', token: 'tkn' };
+    fetchMock.mockResolvedValueOnce(redisReply('7')).mockResolvedValueOnce(redisReply(null));
+
+    await expect(readWriteRevision('t')).resolves.toBe(7);
+    await expect(readWriteRevision('t')).resolves.toBe(0);
+    expect(bodyOf(fetchMock.mock.calls[0]!)).toEqual(['GET', 'control-tr-sheet:rev:t']);
+  });
+
+  it('normalises odd replies', () => {
+    expect(toRevision('12')).toBe(12);
+    expect(toRevision(null)).toBe(0);
+    expect(toRevision('abc')).toBe(0);
+    expect(toRevision(-3)).toBe(0);
   });
 });

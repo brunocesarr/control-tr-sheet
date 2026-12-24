@@ -11,10 +11,21 @@ import {
   updateAccount,
 } from '@/helpers/firebase-admin';
 import { logEvent } from '@/helpers/server-log';
+import { revokeUserSessions } from '@/helpers/session-revocation';
 import { clearUserAccessCache } from '@/helpers/user-access';
 import { describeFirebaseAdminError, mergeDirectory, refuseChange } from '@/helpers/user-directory';
-import { validateEmail, validateName, validatePassword } from '@/helpers/validators';
-import type { CreateUserInput, UpdateUserInput, UsersResponse } from '@/interfaces/users';
+import {
+  PASSWORD_RULES_MESSAGE,
+  validateEmail,
+  validateName,
+  validatePassword,
+} from '@/helpers/validators';
+import type {
+  AssignableRole,
+  CreateUserInput,
+  UpdateUserInput,
+  UsersResponse,
+} from '@/interfaces/users';
 import {
   deleteUserRecords,
   readUserRecords,
@@ -33,15 +44,22 @@ export const dynamic = 'force-dynamic';
  *     therefore never leaves someone with more access than intended.
  *   • Passwords live in Firebase (helpers/firebase-admin.ts).
  *
+ * Blocking, removing or resetting someone's password also revokes their open
+ * sessions at once (helpers/session-revocation.ts), instead of within the
+ * minute the users tab takes to be read again.
+ *
  * Owners (OWNER_EMAILS) are read-only here, and nobody can block, remove or
  * demote themselves (helpers/user-directory.ts → refuseChange).
+ *
+ * Password rules come from helpers/validators.ts, the same source the forms
+ * use, so the message can never drift from the check.
  */
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
-const PASSWORD_RULES =
-  'A senha precisa de 8 a 16 caracteres, com maiúscula, minúscula, número e um destes: @ . # $ ! % * ? &';
 
-const isRole = (value: unknown): value is 'admin' | 'user' => value === 'admin' || value === 'user';
+const ROLES: readonly AssignableRole[] = ['admin', 'operator', 'user'];
+const isRole = (value: unknown): value is AssignableRole =>
+  typeof value === 'string' && (ROLES as readonly string[]).includes(value);
 
 async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   const body = (await request.json().catch(() => null)) as unknown;
@@ -116,7 +134,7 @@ export async function POST(request: Request) {
   if (input.name && !validateName(input.name)) {
     return jsonError('Use de 2 a 60 letras no nome.', 400);
   }
-  if (!validatePassword(input.password)) return jsonError(PASSWORD_RULES, 400);
+  if (!validatePassword(input.password)) return jsonError(PASSWORD_RULES_MESSAGE, 400);
 
   const refusal = refuseChange(guard.email ?? '', input.email, serverEnv.ownerEmails, {
     role: input.role,
@@ -131,6 +149,8 @@ export async function POST(request: Request) {
         name: input.name || undefined,
         disabled: false,
       });
+      // The password changed: sessions opened with the old one end.
+      await revokeUserSessions(input.email);
     } else {
       await createAccount(input);
     }
@@ -169,7 +189,7 @@ export async function PATCH(request: Request) {
     return jsonError('Use de 2 a 60 letras no nome.', 400);
   }
   if (input.password !== undefined && !validatePassword(input.password)) {
-    return jsonError(PASSWORD_RULES, 400);
+    return jsonError(PASSWORD_RULES_MESSAGE, 400);
   }
   const { email, ...change } = input;
   if (Object.keys(change).length === 0) return jsonError('Nada para alterar.', 400);
@@ -182,10 +202,11 @@ export async function PATCH(request: Request) {
     const revoking = change.active === false;
 
     // Revoke in the sheet first: from then on the person is out, whatever
-    // happens to the Firebase call.
+    // happens to the Firebase call. Open sessions end now, not in a minute.
     if (revoking) {
       await upsertUserRecord(email, sheetPatch);
       clearUserAccessCache();
+      await revokeUserSessions(email);
     }
 
     const touchesAccount =
@@ -198,6 +219,8 @@ export async function PATCH(request: Request) {
           name: change.name,
           disabled: change.active === undefined ? undefined : !change.active,
         });
+        // A new password set by an admin ends the sessions opened with the old one.
+        if (change.password !== undefined && !revoking) await revokeUserSessions(email);
       } else if (change.password !== undefined) {
         await createAccount({ email, password: change.password, name: change.name });
       }
@@ -239,6 +262,7 @@ export async function DELETE(request: Request) {
   try {
     await deleteUserRecords(email);
     clearUserAccessCache();
+    await revokeUserSessions(email);
 
     if (isFirebaseAdminConfigured()) {
       const account = await findAccountByEmail(email);

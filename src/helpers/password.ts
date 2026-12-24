@@ -1,7 +1,13 @@
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/helpers/validators';
+
 /**
  * Initial passwords the admin hands over. Always meets validatePassword
- * (8–16 chars, lower, upper, digit, one of @.#$!%*?&), and skips look-alike
- * characters (0/O, 1/l/I) since it is often read aloud or retyped.
+ * (PASSWORD_MIN_LENGTH–PASSWORD_MAX_LENGTH chars, lower, upper, digit,
+ * symbol), and skips look-alike characters (0/O, 1/l/I) since it is often
+ * read aloud or retyped.
+ *
+ * The symbol set stays small on purpose: these are typed by hand once, and
+ * every character here is easy to find on a phone keyboard.
  */
 const LOWER = 'abcdefghijkmnopqrstuvwxyz';
 const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -22,8 +28,9 @@ function randomIndex(max: number): number {
 
 const pick = (set: string) => set.charAt(randomIndex(set.length));
 
-export function generatePassword(length = 12): string {
-  const size = Math.min(Math.max(length, 8), 16);
+export function generatePassword(length = PASSWORD_MIN_LENGTH): string {
+  const requested = Math.trunc(length) || PASSWORD_MIN_LENGTH;
+  const size = Math.min(Math.max(requested, PASSWORD_MIN_LENGTH), PASSWORD_MAX_LENGTH);
   const chars = [pick(LOWER), pick(UPPER), pick(DIGITS), pick(SPECIAL)];
   while (chars.length < size) chars.push(pick(ALL));
   // Fisher–Yates, so the required characters are not always first.

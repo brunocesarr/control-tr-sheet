@@ -9,11 +9,13 @@ import {
   verifySessionToken,
   type SessionClaims,
 } from '@/helpers/jwt';
+import { canOperate, sessionRoleOfClaims } from '@/helpers/roles';
 import { reconcileSession } from '@/helpers/session-access';
 
 /**
- * Signature check ONLY. The `isAdmin` it returns may be up to a session old.
- * Fine for display; for authorisation use getAuthorisedClaims / requireAdmin.
+ * Signature check ONLY. The role it returns may be up to a session old.
+ * Fine for display; for authorisation use getAuthorisedClaims / requireAdmin
+ * / requireOperator.
  */
 export async function getSessionClaims(): Promise<SessionClaims | null> {
   const store = await cookies();
@@ -76,6 +78,17 @@ export async function requireAdmin(): Promise<SessionClaims | Response> {
   const claims = await getAuthorisedClaims();
   if (!claims) return jsonError('Unauthorized', 401);
   if (!claims.isAdmin) return jsonError('Forbidden', 403);
+  return claims;
+}
+
+/**
+ * Admins and operators: reading the list and the history, marking
+ * deliveries and editing observations (helpers/roles.ts).
+ */
+export async function requireOperator(): Promise<SessionClaims | Response> {
+  const claims = await getAuthorisedClaims();
+  if (!claims) return jsonError('Unauthorized', 401);
+  if (!canOperate(sessionRoleOfClaims(claims))) return jsonError('Forbidden', 403);
   return claims;
 }
 

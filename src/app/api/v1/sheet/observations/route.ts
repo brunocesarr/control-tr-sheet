@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/helpers/auth.server';
+import { requireOperator } from '@/helpers/auth.server';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { startsLikeFormula } from '@/helpers/new-record';
 import { MAX_OBSERVATION_LENGTH, normaliseObservation } from '@/helpers/sheet-observations';
@@ -9,14 +9,14 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * PATCH /api/v1/sheet/observations
+ * PATCH /api/v1/sheet/observations — admins and operators.
  * Body: { cellRange: string; rowKey: string; observations: string }
  *
  * `cellRange` is the row's STATUS reference. The repository derives the
  * OBSERVAÇÕES target from the header row — the column is never client-supplied.
  */
 export async function PATCH(request: Request) {
-  const guard = await requireAdmin();
+  const guard = await requireOperator();
   if (guard instanceof Response) return guard;
 
   try {

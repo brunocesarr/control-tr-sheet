@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { decodeHistoryCursor } from '@/helpers/history-cursor';
 import type { HistoryEntry } from '@/interfaces/history';
 
 const store = vi.hoisted(() => ({
@@ -11,6 +12,10 @@ const store = vi.hoisted(() => ({
 /**
  * In-memory stand-in for helpers/firestore: documents keep the plain fields
  * they were written with, encoded the way Firestore returns them.
+ *
+ * Ordering mirrors the real query: newest `at` first, then document name
+ * descending as the tie-breaker. `startAfter` takes [Date, { reference }],
+ * as history.firestore sends it.
  */
 vi.mock('@/helpers/firestore', async () => {
   const actual = await vi.importActual<typeof import('@/helpers/firestore')>('@/helpers/firestore');
@@ -21,8 +26,11 @@ vi.mock('@/helpers/firestore', async () => {
     name: `${collection}/${doc.id}`,
     fields: actual.encodeFields(doc.fields as never),
   });
+  const time = (doc: { fields: Record<string, unknown> }) => (doc.fields.at as Date).getTime();
   return {
     ...actual,
+    // Same shape as the stored keys and document names above; no project id needed.
+    documentName: (collection: string, id: string) => `${collection}/${id}`,
     setDocuments: vi.fn(
       async (collection: string, docs: { id: string; fields: Record<string, unknown> }[]) => {
         for (const doc of docs) {
@@ -38,18 +46,32 @@ vi.mock('@/helpers/firestore', async () => {
     queryDocuments: vi.fn(
       async (
         collection: string,
-        options: { where?: Record<string, string>; orderBy?: { field: string }; limit: number }
+        options: {
+          where?: Record<string, string>;
+          orderBy?: { field: string } | readonly { field: string }[];
+          startAfter?: readonly unknown[];
+          limit: number;
+        }
       ) => {
         let docs = [...store.docs.entries()]
           .filter(([key]) => key.startsWith(`${collection}/`))
-          .map(([, doc]) => doc);
+          .map(([key, doc]) => ({ key, doc }));
         for (const [field, value] of Object.entries(options.where ?? {})) {
-          docs = docs.filter((doc) => doc.fields[field] === value);
+          docs = docs.filter(({ doc }) => doc.fields[field] === value);
         }
         if (options.orderBy) {
-          docs.sort((a, b) => (b.fields.at as Date).getTime() - (a.fields.at as Date).getTime());
+          docs.sort(
+            (a, b) => time(b.doc) - time(a.doc) || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)
+          );
         }
-        return docs.slice(0, options.limit).map((doc) => toDocument(collection, doc));
+        if (options.startAfter) {
+          const [at, ref] = options.startAfter as [Date, { reference: string }];
+          docs = docs.filter(
+            ({ key, doc }) =>
+              time(doc) < at.getTime() || (time(doc) === at.getTime() && key < ref.reference)
+          );
+        }
+        return docs.slice(0, options.limit).map(({ doc }) => toDocument(collection, doc));
       }
     ),
   };
@@ -151,11 +173,66 @@ describe('history in Firestore', () => {
   });
 });
 
+describe('history pages', () => {
+  it('pages with a cursor, without skipping entries that share a timestamp', async () => {
+    const { appendHistoryToFirestore, readHistoryPageFromFirestore } = await load();
+    // A bulk action stamps every entry with the same second.
+    await appendHistoryToFirestore([
+      entry('2026-12-24 10:00:00', 'aaaa1111'),
+      entry('2026-12-24 10:00:00', 'bbbb2222'),
+      entry('2026-12-24 10:00:00', 'cccc3333'),
+      entry('2026-12-23 08:00:00', 'dddd4444'),
+    ]);
+
+    const first = await readHistoryPageFromFirestore({ limit: 2 });
+    expect(first.entries).toHaveLength(2);
+    expect(first.nextCursor).not.toBeNull();
+
+    const cursor = decodeHistoryCursor(first.nextCursor!);
+    expect(cursor).not.toBeNull();
+    const second = await readHistoryPageFromFirestore({ limit: 2, cursor: cursor! });
+    expect(second.entries).toHaveLength(2);
+    expect(second.nextCursor).toBeNull();
+
+    const keys = [...first.entries, ...second.entries].map((item) => item.rowKey);
+    expect(new Set(keys).size).toBe(4);
+    expect(keys[3]).toBe('dddd4444');
+  });
+
+  it("pages one record's changes and has no cursor on the last page", async () => {
+    const { appendHistoryToFirestore, readHistoryPageFromFirestore } = await load();
+    await appendHistoryToFirestore([
+      entry('2026-12-20 08:00:00', 'aaaa1111'),
+      entry('2026-12-21 08:00:00', 'bbbb2222'),
+      entry('2026-12-22 08:00:00', 'aaaa1111'),
+      entry('2026-12-23 08:00:00', 'aaaa1111'),
+    ]);
+
+    const first = await readHistoryPageFromFirestore({ limit: 2, rowKey: 'aaaa1111' });
+    expect(first.entries.map((item) => item.at)).toEqual([
+      '2026-12-23 08:00:00',
+      '2026-12-22 08:00:00',
+    ]);
+
+    const second = await readHistoryPageFromFirestore({
+      limit: 2,
+      rowKey: 'aaaa1111',
+      cursor: decodeHistoryCursor(first.nextCursor!)!,
+    });
+    expect(second.entries.map((item) => item.at)).toEqual(['2026-12-20 08:00:00']);
+    expect(second.nextCursor).toBeNull();
+
+    const everything = await readHistoryPageFromFirestore({ limit: 10 });
+    expect(everything.entries).toHaveLength(4);
+    expect(everything.nextCursor).toBeNull();
+  });
+});
+
 describe('history periods', () => {
   it('turns Brasília days into instants, end exclusive', async () => {
     const { dayStart } = await load();
     expect(dayStart('2026-12-01')?.toISOString()).toBe('2026-12-01T03:00:00.000Z');
     expect(dayStart('2026-12-31', 1)?.toISOString()).toBe('2027-01-01T03:00:00.000Z');
-    expect(dayStart(undefined)).toBeUndefined();
+    expect(dayStart(undefined)).toBeNull;
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import DashboardOverview from '@/components/dashboard/DashboardOverview';
+import SheetRevisionWatcher from '@/components/dashboard/SheetRevisionWatcher';
 import SyncIndicator from '@/components/dashboard/SyncIndicator';
 import Navbar from '@/components/Navbar';
 import SheetProvider from '@/contexts/useSheetContext';
@@ -19,6 +20,7 @@ export default function HomePage() {
   return (
     <QueryProvider>
       <SheetProvider>
+        <SheetRevisionWatcher />
         <main className="flex min-h-full flex-col bg-slate-50">
           <Navbar eyebrow="Temporada atual" actions={<SyncIndicator />}>
             Visão geral
