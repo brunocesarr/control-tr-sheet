@@ -10,7 +10,8 @@ import { listSnapshots, type SnapshotKind } from '@/repositories/snapshots.fires
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 120;
+// Hobby plan ceiling: maxDuration must be 1–60 there.
+export const maxDuration = 60;
 
 const KINDS = new Set<SnapshotKind>(['seasons', 'backups']);
 

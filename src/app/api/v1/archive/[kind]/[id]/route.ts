@@ -8,7 +8,8 @@ import { readSnapshot, type SnapshotKind } from '@/repositories/snapshots.firest
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 120;
+// Hobby plan ceiling: maxDuration must be 1–60 there.
+export const maxDuration = 60;
 
 const KINDS = new Set<SnapshotKind>(['seasons', 'backups']);
 const ID_PATTERN = /^[a-z0-9-]{1,80}$/;
