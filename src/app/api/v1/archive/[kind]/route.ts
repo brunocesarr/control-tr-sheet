@@ -29,7 +29,7 @@ function archiveError(error: unknown, fallback: string): Response {
 }
 
 /** GET /api/v1/archive/{seasons|backups} — newest first. */
-export async function GET(_request: Request, context: RouteContext<'/api/v1/archive/[kind]'>) {
+export async function GET(_request: Request, context: { params: Promise<{ kind: string }> }) {
   const guard = await requireAdmin();
   if (guard instanceof Response) return guard;
   const kind = kindOf((await context.params).kind);
@@ -50,7 +50,7 @@ export async function GET(_request: Request, context: RouteContext<'/api/v1/arch
  * POST /api/v1/archive/seasons { label } — closes the season: saves every
  * record as it stands, then marks all as "não entregue".
  */
-export async function POST(request: Request, context: RouteContext<'/api/v1/archive/[kind]'>) {
+export async function POST(request: Request, context: { params: Promise<{ kind: string }> }) {
   const guard = await requireAdmin();
   if (guard instanceof Response) return guard;
   const kind = kindOf((await context.params).kind);

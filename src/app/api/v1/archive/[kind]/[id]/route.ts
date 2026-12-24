@@ -14,7 +14,7 @@ const KINDS = new Set<SnapshotKind>(['seasons', 'backups']);
 const ID_PATTERN = /^[a-z0-9-]{1,80}$/;
 const MAX_RESTORE = 500;
 
-type Params = RouteContext<'/api/v1/archive/[kind]/[id]'>;
+type Params = { params: Promise<{ kind: string; id: string }> };
 
 async function resolve(context: Params) {
   const { kind, id } = await context.params;
