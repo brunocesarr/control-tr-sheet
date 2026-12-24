@@ -42,7 +42,9 @@ import { showUndoToast } from '@/components/ui/UndoToast';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
 import type { RowRef } from '@/repositories/sheet.repository';
 import {
+  addRecord,
   getManagerTable,
+  removeRecord,
   setAllRowsStatus,
   setRowObservations,
   setRowStatus,
@@ -148,6 +150,11 @@ export interface SheetContextValue {
    * stay open with the user's text intact.
    */
   updateObservations: (row: SheetRowData, observations: string) => Promise<void>;
+  /**
+   * Deletes the record's row, then offers "Desfazer" (adds it back at the end
+   * of the sheet). Rejects on failure so the confirmation can show why.
+   */
+  deleteRecord: (row: SheetRowData) => Promise<void>;
   refetch: () => void;
 }
 
@@ -685,6 +692,52 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
 
   const hasActiveFilter = keyword !== '' || status !== 'all';
 
+  const deleteRecord = useCallback(
+    async (row: SheetRowData) => {
+      markPending(row.cellRange, true);
+      try {
+        await removeRecord(row);
+      } catch (deleteError) {
+        // A 409 means the sheet moved: show fresh rows behind the dialog.
+        void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+        throw deleteError;
+      } finally {
+        markPending(row.cellRange, false);
+      }
+
+      // Rows below moved up one: a selection kept by position would now
+      // point at other records.
+      clearSelection();
+      await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+
+      showUndoToast(`${row.name || 'Registro'} excluído.`, async () => {
+        try {
+          const restored = await addRecord({
+            cpf: row.cpf,
+            name: row.name,
+            cib: row.cib ?? '',
+            imovelRural: row.imovelRural ?? '',
+            observations: row.observations ?? '',
+            hasDone: row.hasDone,
+          });
+          await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: ['history'] });
+          toast.info(
+            `Registro restaurado no fim da planilha (linha ${restored.cellRange.replace(/^[A-Z]+/, '')}).`
+          );
+        } catch (restoreError) {
+          toast.error(
+            restoreError instanceof Error
+              ? `Não foi possível restaurar: ${restoreError.message}`
+              : 'Não foi possível restaurar o registro.'
+          );
+        }
+      });
+    },
+    [clearSelection, markPending, queryClient]
+  );
+
   // ── Context Value & Provider ────────────────────────────────────────────
   const value = useMemo<SheetContextValue>(
     () => ({
@@ -728,6 +781,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       updateAllToNoDeliveryStatus,
       updateSelectedStatus,
       updateObservations,
+      deleteRecord,
       refetch,
     }),
     [
@@ -772,6 +826,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       updateAllToNoDeliveryStatus,
       updateSelectedStatus,
       updateObservations,
+      deleteRecord,
       refetch,
     ]
   );

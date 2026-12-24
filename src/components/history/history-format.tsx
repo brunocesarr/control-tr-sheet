@@ -1,4 +1,12 @@
-import { MdDoneAll, MdHistory, MdNotes, MdRestartAlt, MdToggleOn } from 'react-icons/md';
+import {
+  MdDeleteOutline,
+  MdDoneAll,
+  MdHistory,
+  MdNotes,
+  MdPlaylistAdd,
+  MdRestartAlt,
+  MdToggleOn,
+} from 'react-icons/md';
 
 import type { HistoryAction, HistoryEntry } from '@/interfaces/history';
 
@@ -8,6 +16,8 @@ export const ACTION_STYLE: Record<HistoryAction, { icon: typeof MdHistory; class
   'Status em lote': { icon: MdDoneAll, className: 'bg-emerald-50 text-emerald-700' },
   'Zerar temporada': { icon: MdRestartAlt, className: 'bg-red-50 text-red-700' },
   Observação: { icon: MdNotes, className: 'bg-sky-50 text-sky-700' },
+  Inclusão: { icon: MdPlaylistAdd, className: 'bg-violet-50 text-violet-700' },
+  Exclusão: { icon: MdDeleteOutline, className: 'bg-red-50 text-red-700' },
 };
 
 /** Entries are stored as Brasília wall-clock time ('YYYY-MM-DD HH:mm:ss'). */
@@ -23,6 +33,22 @@ export function describeHistoryEntry(entry: HistoryEntry) {
       return (
         <>
           zerou a temporada <span className="text-slate-500">({entry.name})</span>
+        </>
+      );
+    case 'Inclusão':
+      return (
+        <>
+          incluiu <strong className="font-semibold text-slate-900">{entry.name || '—'}</strong>{' '}
+          <span className="text-slate-500">({entry.after.toLowerCase()})</span>
+        </>
+      );
+    case 'Exclusão':
+      return (
+        <>
+          excluiu <strong className="font-semibold text-slate-900">{entry.name || '—'}</strong>
+          {entry.before && (
+            <span className="text-slate-500"> (estava {entry.before.toLowerCase()})</span>
+          )}
         </>
       );
     case 'Observação':

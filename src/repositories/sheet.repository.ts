@@ -1,3 +1,4 @@
+import type { NewRecordInput } from '@/helpers/new-record';
 import type { HistoryEntry } from '@/interfaces/history';
 import type { RawSheetRow } from '@/interfaces/tr-sheet';
 
@@ -76,4 +77,14 @@ export async function updateTRObservations(
 export async function readHistory(params: { limit?: number; rowKey?: string } = {}) {
   const { data } = await apiManagerSheet.get<HistoryEntry[]>('/api/v1/history', { params });
   return Array.isArray(data) ? data : [];
+}
+
+/** Adds a record; resolves with it as stored (formatted, with its cell reference). */
+export async function createRecord(input: NewRecordInput): Promise<RawSheetRow> {
+  const { data } = await apiManagerSheet.post<RawSheetRow>('/api/v1/sheet', input);
+  return data;
+}
+
+export async function deleteRecordRow({ cellRange, rowKey }: RowRef): Promise<void> {
+  await apiManagerSheet.delete('/api/v1/sheet', { data: { cellRange, rowKey } });
 }

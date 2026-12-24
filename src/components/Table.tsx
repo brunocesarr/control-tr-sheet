@@ -8,10 +8,12 @@ import {
   MdArrowUpward,
   MdCheck,
   MdContentCopy,
+  MdDeleteOutline,
   MdErrorOutline,
   MdSwapVert,
 } from 'react-icons/md';
 
+import { ConfirmModal } from '@/components/CustomModals';
 import EmptyState from '@/components/dashboard/EmptyState';
 import ObservationCell from '@/components/dashboard/ObservationCell';
 import ObservationModal from '@/components/dashboard/ObservationModal';
@@ -93,6 +95,7 @@ export default function Table() {
     isPageFullySelected,
     updateStatus,
     updateObservations,
+    deleteRecord,
     setPageSize,
     producerOf,
     focusProducer,
@@ -136,6 +139,9 @@ export default function Table() {
    * modal bound to live data, so a concurrent status toggle is reflected in the
    * modal's context strip.
    */
+  /** Row awaiting delete confirmation; one dialog for the whole table, like the editor. */
+  const [deletingRow, setDeletingRow] = useState<SheetRowData | null>(null);
+
   const editingRowLive = editingRow
     ? (paginatedRows.find((row) => row.cellRange === editingRow.cellRange) ?? editingRow)
     : null;
@@ -170,6 +176,7 @@ export default function Table() {
                     {column.label}
                   </th>
                 ))}
+                <th className="w-12 px-2 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -183,6 +190,7 @@ export default function Table() {
                       <Skeleton className="h-4" />
                     </td>
                   ))}
+                  <td className="px-2 py-3" />
                 </tr>
               ))}
             </tbody>
@@ -289,6 +297,9 @@ export default function Table() {
                       )}
                     </th>
                   ))}
+                  <th scope="col" className="w-12 px-2 py-3">
+                    <span className="sr-only">Ações</span>
+                  </th>
                 </tr>
               </thead>
 
@@ -445,6 +456,18 @@ export default function Table() {
                           onEdit={() => setEditingRow(row)}
                         />
                       </td>
+
+                      <td className="px-2 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDeletingRow(row)}
+                          disabled={isRowBusy}
+                          aria-label={`Excluir ${row.name || 'registro'}`}
+                          title="Excluir registro"
+                          className="rounded-lg p-2 text-slate-400 opacity-60 focus-ring transition group-hover/row:opacity-100 hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-30">
+                          <MdDeleteOutline aria-hidden className="text-lg" />
+                        </button>
+                      </td>
                     </m.tr>
                   );
                 })}
@@ -476,6 +499,7 @@ export default function Table() {
                   onToggleStatus={() => void updateStatus(row)}
                   onCopy={(value, key) => void copy(value, key)}
                   onEditObservations={() => setEditingRow(row)}
+                  onDelete={() => setDeletingRow(row)}
                   producer={focusedProducer ? null : producerOf(row)}
                   onFocusProducer={() => focusProducer(row)}
                 />
@@ -500,6 +524,27 @@ export default function Table() {
         row={editingRowLive}
         onClose={() => setEditingRow(null)}
         onSave={updateObservations}
+      />
+
+      <ConfirmModal
+        open={deletingRow !== null}
+        setOpen={(open) => {
+          if (!open) setDeletingRow(null);
+        }}
+        title="Excluir registro"
+        message={
+          deletingRow
+            ? `A linha ${deletingRow.cellRange.replace(/^[A-Z]+/, '')} de ${deletingRow.name || 'registro sem nome'}${
+                deletingRow.cib ? ` (CIB ${deletingRow.cib})` : ''
+              } será apagada da planilha e as linhas abaixo sobem uma posição. Logo depois, dá para desfazer.`
+            : ''
+        }
+        confirmLabel="Excluir"
+        confirmAction={async () => {
+          if (!deletingRow) return;
+          await deleteRecord(deletingRow);
+          setDeletingRow(null);
+        }}
       />
     </div>
   );

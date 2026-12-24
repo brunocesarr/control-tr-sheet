@@ -65,6 +65,10 @@ export interface Calls {
   status: { cellRange: string; rowKey: string; hasDone: boolean }[];
   bulk: { hasDone: boolean; targets?: { cellRange: string; rowKey: string }[] }[];
   observations: { cellRange: string; rowKey: string; observations: string }[];
+  /** Bodies sent to POST /api/v1/sheet (new records). */
+  created: Record<string, unknown>[];
+  /** Bodies sent to DELETE /api/v1/sheet. */
+  deleted: { cellRange: string; rowKey: string }[];
   /** Bodies sent to /api/v1/client-errors. */
   reports: Record<string, unknown>[];
   unexpected: string[];
@@ -143,6 +147,55 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
 
   await page.route('**/api/v1/sheet', async (route, request) => {
     if (request.method() === 'GET') return json(route, sheet.rows);
+    if (request.method() === 'POST') {
+      // Mirrors the route: same CPF/CNPJ + CIB is refused, otherwise the row
+      // lands after the last one.
+      const body = parseBody(request) as Record<string, string | boolean>;
+      sheet.calls.created.push(body);
+      const digits = (value: unknown) => String(value ?? '').replace(/[^0-9A-Z]/gi, '');
+      const existing = sheet.rows.find(
+        (r) => digits(r.cpf) === digits(body.cpf) && digits(r.cib) === digits(body.cib)
+      );
+      if (existing) {
+        return json(
+          route,
+          {
+            message: `Já existe um registro com este CPF/CNPJ e CIB (linha ${existing.cellRange.slice(1)} da planilha).`,
+            code: 'duplicate',
+          },
+          409
+        );
+      }
+      const line = Math.max(...sheet.rows.map((r) => Number(r.cellRange.slice(1)))) + 1;
+      const created: FakeRow = {
+        cellRange: `B${line}`,
+        rowKey: line.toString(16).padStart(8, '0'),
+        ...statusOf(body.hasDone === true),
+        cpf: String(body.cpf),
+        name: String(body.name).toUpperCase(),
+        cib: body.cib ? String(body.cib) : undefined,
+        imovelRural: body.imovelRural ? String(body.imovelRural).toUpperCase() : undefined,
+        observations: body.observations ? String(body.observations) : undefined,
+      };
+      sheet.rows.push(created);
+      return json(route, created, 201);
+    }
+    if (request.method() === 'DELETE') {
+      const body = parseBody(request) as Calls['deleted'][number];
+      sheet.calls.deleted.push(body);
+      const index = sheet.rows.findIndex(
+        (r) => r.cellRange === body.cellRange && r.rowKey === body.rowKey
+      );
+      if (index < 0) {
+        return json(route, { message: ROW_MISMATCH_MESSAGE, code: 'row-mismatch' }, 409);
+      }
+      // Rows below move up, like in Google Sheets.
+      sheet.rows.splice(index, 1);
+      sheet.rows.forEach((r, i) => {
+        if (i >= index) r.cellRange = `B${Number(r.cellRange.slice(1)) - 1}`;
+      });
+      return json(route, { cellRange: body.cellRange, deleted: true });
+    }
     if (request.method() !== 'PATCH') return route.abort();
 
     const body = parseBody(request) as Calls['status'][number];
@@ -228,7 +281,15 @@ export const test = base.extend<{ sheet: FakeSheet }>({
   sheet: async ({ page, context }, use) => {
     const sheet: FakeSheet = {
       rows: seedRows(),
-      calls: { status: [], bulk: [], observations: [], reports: [], unexpected: [] },
+      calls: {
+        status: [],
+        bulk: [],
+        observations: [],
+        created: [],
+        deleted: [],
+        reports: [],
+        unexpected: [],
+      },
       failNextWriteWithMismatch: () => {},
       failNextWriteWithServerError: () => {},
       allowReports: false,

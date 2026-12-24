@@ -1,5 +1,6 @@
 import { requireAdmin } from '@/helpers/auth.server';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
+import { startsLikeFormula } from '@/helpers/new-record';
 import { MAX_OBSERVATION_LENGTH, normaliseObservation } from '@/helpers/sheet-observations';
 import { updateObservations } from '@/repositories/google.repository';
 import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
@@ -44,6 +45,11 @@ export async function PATCH(request: Request) {
         { message: `A observação excede ${MAX_OBSERVATION_LENGTH} caracteres.` },
         { status: 400 }
       );
+    }
+
+    // Sheets would store "=…" as a formula, not as the note that was typed.
+    if (startsLikeFormula(raw)) {
+      return Response.json({ message: 'A observação não pode começar com "=".' }, { status: 400 });
     }
 
     const result = await updateObservations(

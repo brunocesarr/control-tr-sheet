@@ -38,6 +38,7 @@ e controle de acesso por função.
 - 📄 Paginação com tamanho de página configurável e persistido
 - 🇧🇷 Interface em português, com validação de CPF por dígito verificador
 - 🛡️ Gravação recusada se a linha da planilha mudou (inserções/ordenação feitas direto no Sheets)
+- ➕ Inclusão de registros (no fim da planilha, no formato dela, recusando CPF/CNPJ + CIB repetidos) e exclusão com confirmação e "Desfazer"
 - 🕓 Histórico de alterações (Firestore + página `/history`; veja `docs/decisoes/0003-historico-no-firestore.md`)
 - ↩️ "Desfazer" nas edições do dia a dia e confirmação nas ações destrutivas
 - 🏡 Agrupamento por produtor (CPF com vários imóveis), com seleção de todos
