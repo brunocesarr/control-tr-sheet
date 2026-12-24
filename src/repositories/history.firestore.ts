@@ -71,6 +71,24 @@ export function fromDocument(document: FirestoreDocument): HistoryEntry {
   };
 }
 
+/**
+ * Query for a page of history. `from`/`to` are Brasília dates
+ * ('YYYY-MM-DD'), both included.
+ */
+export interface HistoryQuery {
+  limit: number;
+  rowKey?: string;
+  from?: string;
+  to?: string;
+}
+
+/** Midnight in Brasília of `day` (+ `addDays`), or undefined. */
+export function dayStart(day: string | undefined, addDays = 0): Date | undefined {
+  if (!day) return undefined;
+  const start = brasiliaTextToDate(`${day} 00:00:00`);
+  return start ? new Date(start.getTime() + addDays * 86_400_000) : undefined;
+}
+
 /** Sortable and unique: time first, so ids also order by creation. */
 function newId(entry: HistoryEntry): string {
   const at = brasiliaTextToDate(entry.at)?.getTime() ?? Date.now();
@@ -101,10 +119,9 @@ export async function appendHistoryToFirestore(entries: readonly HistoryEntry[])
 export async function readHistoryFromFirestore({
   limit,
   rowKey,
-}: {
-  limit: number;
-  rowKey?: string;
-}): Promise<HistoryEntry[]> {
+  from,
+  to,
+}: HistoryQuery): Promise<HistoryEntry[]> {
   if (rowKey) {
     // Equality alone needs no composite index; one record's log is short,
     // so sorting it here is cheap.
@@ -116,6 +133,7 @@ export async function readHistoryFromFirestore({
   }
   const documents = await queryDocuments(HISTORY_COLLECTION, {
     orderBy: { field: 'at', direction: 'DESCENDING' },
+    range: { field: 'at', from: dayStart(from), to: dayStart(to, 1) },
     limit,
   });
   return documents.map(fromDocument);

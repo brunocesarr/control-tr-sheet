@@ -74,7 +74,9 @@ export async function updateTRObservations(
 }
 
 /** Newest first; `rowKey` narrows to one record. */
-export async function readHistory(params: { limit?: number; rowKey?: string } = {}) {
+export async function readHistory(
+  params: { limit?: number; rowKey?: string; from?: string; to?: string } = {}
+) {
   const { data } = await apiManagerSheet.get<HistoryEntry[]>('/api/v1/history', { params });
   return Array.isArray(data) ? data : [];
 }
@@ -87,4 +89,108 @@ export async function createRecord(input: NewRecordInput): Promise<RawSheetRow> 
 
 export async function deleteRecordRow({ cellRange, rowKey }: RowRef): Promise<void> {
   await apiManagerSheet.delete('/api/v1/sheet', { data: { cellRange, rowKey } });
+}
+
+export interface RecordFieldsInput {
+  cpf: string;
+  name: string;
+  cib: string;
+  imovelRural: string;
+}
+
+/** Resolves with the record's identity after the change (it moves with CPF/CIB). */
+export async function updateRecordFields(
+  { cellRange, rowKey }: RowRef,
+  fields: RecordFieldsInput
+): Promise<{ cellRange: string; rowKey: string; changed: boolean }> {
+  const { data } = await apiManagerSheet.patch<{
+    cellRange: string;
+    rowKey: string;
+    changed: boolean;
+  }>('/api/v1/sheet/record', { cellRange, rowKey, ...fields });
+  return data;
+}
+
+export interface ImportResult {
+  added: number;
+  /** By position in the records sent. */
+  skipped: { index: number; reason: string }[];
+}
+
+export async function importRecords(records: NewRecordInput[]): Promise<ImportResult> {
+  const { data } = await apiManagerSheet.post<ImportResult>('/api/v1/sheet/import', { records });
+  return data;
+}
+
+export type ArchiveKind = 'seasons' | 'backups';
+
+export interface ArchiveSummary {
+  id: string;
+  label: string;
+  createdAt: string;
+  createdBy: string;
+  total: number;
+  done: number;
+  pending: number;
+  rows: number;
+  resetDone?: boolean;
+}
+
+export interface ArchiveRecord {
+  row: number;
+  rowKey: string;
+  hasDone: boolean;
+  cpf: string;
+  name: string;
+  cib: string;
+  imovelRural: string;
+  observations: string;
+  /** The same record in the sheet now. */
+  now: 'done' | 'pending' | 'missing';
+}
+
+export async function listArchive(kind: ArchiveKind): Promise<ArchiveSummary[]> {
+  const { data } = await apiManagerSheet.get<ArchiveSummary[]>(`/api/v1/archive/${kind}`);
+  return data;
+}
+
+export async function readArchive(
+  kind: ArchiveKind,
+  id: string
+): Promise<{ summary: ArchiveSummary; records: ArchiveRecord[] }> {
+  const { data } = await apiManagerSheet.get<{
+    summary: ArchiveSummary;
+    records: ArchiveRecord[];
+  }>(`/api/v1/archive/${kind}/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function createBackup(): Promise<ArchiveSummary> {
+  const { data } = await apiManagerSheet.post<ArchiveSummary>('/api/v1/archive/backups', {});
+  return data;
+}
+
+export async function closeSeason(label: string): Promise<ArchiveSummary & { reset: number }> {
+  const { data } = await apiManagerSheet.post<ArchiveSummary & { reset: number }>(
+    '/api/v1/archive/seasons',
+    { label }
+  );
+  return data;
+}
+
+export async function restoreFromArchive(
+  kind: ArchiveKind,
+  id: string,
+  rowKeys: string[]
+): Promise<{ added: number; skipped: number }> {
+  const { data } = await apiManagerSheet.post<{ added: number; skipped: number }>(
+    `/api/v1/archive/${kind}/${encodeURIComponent(id)}`,
+    { rowKeys }
+  );
+  return data;
+}
+
+/** The download URL (same-origin GET with the session cookie). */
+export function archiveCsvUrl(kind: ArchiveKind, id: string): string {
+  return `/api/v1/archive/${kind}/${encodeURIComponent(id)}?format=csv`;
 }

@@ -20,10 +20,17 @@ import { reconcileSession } from '@/helpers/session-access';
  */
 
 /** Require a valid session. */
-const AUTHENTICATED_ROUTES = ['/home', '/registros', '/history', '/users', '/profile'] as const;
+const AUTHENTICATED_ROUTES = [
+  '/home',
+  '/registros',
+  '/history',
+  '/users',
+  '/arquivo',
+  '/profile',
+] as const;
 
 /** Require a valid session AND the admin role. */
-const ADMIN_ONLY_ROUTES = ['/home', '/registros', '/history', '/users'] as const;
+const ADMIN_ONLY_ROUTES = ['/home', '/registros', '/history', '/users', '/arquivo'] as const;
 
 /** Redirect away if already signed in. */
 const GUEST_ONLY_ROUTES = ['/login'] as const;
@@ -169,6 +176,7 @@ export const config = {
     '/registros/:path*',
     '/history/:path*',
     '/users/:path*',
+    '/arquivo/:path*',
     '/profile/:path*',
     '/api/v1/:path*',
   ],

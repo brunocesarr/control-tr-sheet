@@ -1,6 +1,7 @@
 'use client';
 
-import { MdCheck, MdContentCopy, MdDeleteOutline, MdErrorOutline } from 'react-icons/md';
+import type { ReactNode } from 'react';
+import { MdCheck, MdContentCopy, MdErrorOutline } from 'react-icons/md';
 
 import ObservationCell from '@/components/dashboard/ObservationCell';
 import ProducerChip from '@/components/dashboard/ProducerChip';
@@ -19,7 +20,8 @@ interface SheetRowCardProps {
   onToggleStatus: () => void;
   onCopy: (value: string, key: string) => void;
   onEditObservations: () => void;
-  onDelete: () => void;
+  /** Row menu (edit, history, delete), top-right of the card. */
+  actions: ReactNode;
   /** Set when the producer owns more than one property. */
   producer?: ProducerSummary | null;
   onFocusProducer?: () => void;
@@ -40,7 +42,7 @@ export default function SheetRowCard({
   onToggleStatus,
   onCopy,
   onEditObservations,
-  onDelete,
+  actions,
   producer,
   onFocusProducer,
 }: SheetRowCardProps) {
@@ -141,14 +143,7 @@ export default function SheetRowCard({
           </dl>
         </div>
 
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={isMutating}
-          aria-label={`Excluir ${row.name || 'registro'}`}
-          className="-mt-1.5 -mr-2 shrink-0 rounded-lg p-2.5 text-slate-400 focus-ring transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40">
-          <MdDeleteOutline aria-hidden className="text-lg" />
-        </button>
+        <div className="-mt-1.5 -mr-2 shrink-0">{actions}</div>
       </div>
 
       {/* Footer: the two things you do from a phone, side by side at the

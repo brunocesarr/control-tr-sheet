@@ -127,6 +127,16 @@ export async function setDocuments(
   }
 }
 
+/** Deletes documents (missing ones are fine), in commits of at most 500. */
+export async function deleteDocuments(collection: string, ids: readonly string[]): Promise<void> {
+  for (let start = 0; start < ids.length; start += MAX_WRITES_PER_COMMIT) {
+    const writes = ids
+      .slice(start, start + MAX_WRITES_PER_COMMIT)
+      .map((id) => ({ delete: `${databasePath()}/${collection}/${encodeURIComponent(id)}` }));
+    await call(`${databasePath()}:commit`, { method: 'POST', body: { writes } });
+  }
+}
+
 export async function getDocument(
   collection: string,
   id: string
@@ -141,6 +151,11 @@ export async function getDocument(
 export interface QueryOptions {
   /** Equality filters, combined with AND. */
   where?: Record<string, string>;
+  /**
+   * `from` ≤ field < `to`. On the same field as orderBy this needs no
+   * composite index.
+   */
+  range?: { field: string; from?: Date; to?: Date };
   orderBy?: { field: string; direction: 'ASCENDING' | 'DESCENDING' };
   limit: number;
 }
@@ -152,11 +167,29 @@ export interface QueryOptions {
  */
 export async function queryDocuments(
   collection: string,
-  { where, orderBy, limit }: QueryOptions
+  { where, range, orderBy, limit }: QueryOptions
 ): Promise<FirestoreDocument[]> {
-  const filters = Object.entries(where ?? {}).map(([field, value]) => ({
+  const filters: Record<string, unknown>[] = Object.entries(where ?? {}).map(([field, value]) => ({
     fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: encodeValue(value) },
   }));
+  if (range?.from) {
+    filters.push({
+      fieldFilter: {
+        field: { fieldPath: range.field },
+        op: 'GREATER_THAN_OR_EQUAL',
+        value: encodeValue(range.from),
+      },
+    });
+  }
+  if (range?.to) {
+    filters.push({
+      fieldFilter: {
+        field: { fieldPath: range.field },
+        op: 'LESS_THAN',
+        value: encodeValue(range.to),
+      },
+    });
+  }
   const structuredQuery: Record<string, unknown> = {
     from: [{ collectionId: collection }],
     limit,

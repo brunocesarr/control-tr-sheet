@@ -1,4 +1,5 @@
 import { requireAdmin } from '@/helpers/auth.server';
+import { scheduleDailyBackup } from '@/repositories/archive.repository';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
 import { normaliseNewRecord, validateNewRecord } from '@/helpers/new-record';
 import {
@@ -20,6 +21,8 @@ export async function GET() {
 
   try {
     const rows = await getSheet();
+    // First read of the day saves a backup after answering (see archive.repository).
+    scheduleDailyBackup();
     return Response.json(rows, {
       headers: { 'Cache-Control': 'private, no-store' },
     });

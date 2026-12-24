@@ -1,19 +1,72 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useDeferredValue, useMemo, useState } from 'react';
-import { MdClose, MdErrorOutline, MdHistory, MdRefresh, MdSearch } from 'react-icons/md';
-
+import { useDeferredValue, useId, useMemo, useState } from 'react';
 import {
-  ACTION_STYLE,
-  describeHistoryEntry,
-  toTimestamp,
-} from '@/components/history/history-format';
+  MdClose,
+  MdDownload,
+  MdErrorOutline,
+  MdHistory,
+  MdRefresh,
+  MdSearch,
+} from 'react-icons/md';
+
+import HistoryEntryItem from '@/components/history/HistoryEntryItem';
+import { ACTION_STYLE } from '@/components/history/history-format';
 import Skeleton from '@/components/Skeleton';
-import { formatRelativeTime } from '@/helpers/relative-time';
+import { historyToCsv, downloadCsv } from '@/helpers/csv';
+import { todayIso } from '@/helpers/delivery-pace';
 import { useNow } from '@/hooks/useNow';
-import type { HistoryEntry } from '@/interfaces/history';
+import type { HistoryAction, HistoryEntry } from '@/interfaces/history';
 import { readHistory } from '@/repositories/sheet.repository';
+
+/** The most entries one period loads; the page says so when it is reached. */
+const LIMIT = 1000;
+
+const PERIODS = [
+  { value: '7', label: 'Últimos 7 dias' },
+  { value: '30', label: 'Últimos 30 dias' },
+  { value: '90', label: 'Últimos 90 dias' },
+  { value: 'year', label: 'Este ano' },
+  { value: 'all', label: 'Tudo' },
+  { value: 'custom', label: 'Escolher datas…' },
+] as const;
+type Period = (typeof PERIODS)[number]['value'];
+
+const ACTIONS = Object.keys(ACTION_STYLE) as HistoryAction[];
+
+/** Plural labels for the summary chips. */
+const ACTION_LABELS: Record<HistoryAction, string> = {
+  Status: 'Status',
+  'Status em lote': 'Em lote',
+  'Zerar temporada': 'Temporada zerada',
+  Observação: 'Observações',
+  Inclusão: 'Inclusões',
+  Exclusão: 'Exclusões',
+  Edição: 'Edições',
+};
+
+function shiftDay(day: string, days: number): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Brasília dates for a period, both included; undefined = unbounded. */
+function periodRange(period: Period, custom: { from: string; to: string }, today: string) {
+  switch (period) {
+    case '7':
+    case '30':
+    case '90':
+      return { from: shiftDay(today, -(Number(period) - 1)), to: today };
+    case 'year':
+      return { from: `${today.slice(0, 4)}-01-01`, to: today };
+    case 'custom':
+      return { from: custom.from || undefined, to: custom.to || undefined };
+    default:
+      return { from: undefined, to: undefined };
+  }
+}
 
 function dayLabel(at: string, now: number): string {
   const day = at.slice(0, 10);
@@ -34,76 +87,267 @@ function normalise(value: string): string {
     .toLowerCase();
 }
 
+const SELECT =
+  'h-10 min-w-0 rounded-xl border border-slate-200 bg-surface px-3 text-sm text-slate-700 shadow-card focus-ring transition-colors hover:border-slate-300';
+
 /**
  * The change log, newest first, grouped by day. One responsive list rather
  * than a table: each entry is a sentence ("Bruna marcou ANA como entregue"),
  * which reads the same on a phone and a desktop.
+ *
+ * The period is applied by the server (it bounds what is loaded); action,
+ * person and text filter what was loaded, instantly.
  */
 export default function HistoryList() {
   const now = useNow();
+  const ids = { period: useId(), action: useId(), person: useId(), from: useId(), to: useId() };
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
+  const [period, setPeriod] = useState<Period>('30');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [action, setAction] = useState<HistoryAction | 'all'>('all');
+  const [person, setPerson] = useState('all');
+
+  const today = todayIso();
+  const range = periodRange(period, custom, today);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['history'],
-    queryFn: () => readHistory({ limit: 500 }),
+    queryKey: ['history', 'page', range.from ?? '', range.to ?? ''],
+    queryFn: () => readHistory({ limit: LIMIT, from: range.from, to: range.to }),
   });
 
-  const groups = useMemo(() => {
+  /** People who appear in the loaded period, by e-mail (names can repeat). */
+  const people = useMemo(() => {
+    const byEmail = new Map<string, string>();
+    for (const entry of data ?? []) {
+      const key = entry.email || entry.user;
+      if (!byEmail.has(key)) byEmail.set(key, entry.user);
+    }
+    return [...byEmail].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  }, [data]);
+
+  const filtered = useMemo(() => {
     const needle = normalise(deferredQuery.trim());
     const digits = deferredQuery.replace(/\D/g, '');
-    const entries = (data ?? []).filter((entry) => {
+    return (data ?? []).filter((entry) => {
+      if (action !== 'all' && entry.action !== action) return false;
+      if (person !== 'all' && (entry.email || entry.user) !== person) return false;
       if (!needle) return true;
       return (
         normalise(`${entry.name} ${entry.user} ${entry.email} ${entry.cib}`).includes(needle) ||
         (digits.length >= 3 && entry.cpf.replace(/\D/g, '').includes(digits))
       );
     });
+  }, [data, deferredQuery, action, person]);
 
+  /** Per-action counts of what the person and text filters leave. */
+  const counts = useMemo(() => {
+    const result = new Map<HistoryAction, number>();
+    const needle = normalise(deferredQuery.trim());
+    for (const entry of data ?? []) {
+      if (person !== 'all' && (entry.email || entry.user) !== person) continue;
+      if (needle && !normalise(`${entry.name} ${entry.user} ${entry.cib}`).includes(needle)) {
+        continue;
+      }
+      result.set(entry.action, (result.get(entry.action) ?? 0) + 1);
+    }
+    return result;
+  }, [data, person, deferredQuery]);
+
+  const groups = useMemo(() => {
     const byDay = new Map<string, HistoryEntry[]>();
-    for (const entry of entries) {
+    for (const entry of filtered) {
       const key = entry.at.slice(0, 10);
       byDay.set(key, [...(byDay.get(key) ?? []), entry]);
     }
     return [...byDay.values()];
-  }, [data, deferredQuery]);
+  }, [filtered]);
+
+  const hasFilters = query !== '' || action !== 'all' || person !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setAction('all');
+    setPerson('all');
+  };
 
   return (
     <>
-      <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2 bg-slate-50/90 px-4 py-2 backdrop-blur-md sm:top-16 sm:-mx-6 sm:px-6">
-        <label className="relative min-w-0 flex-1">
-          <span className="sr-only">Buscar no histórico</span>
-          <MdSearch
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-lg text-slate-400"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar por registro, CPF ou usuário…"
-            enterKeyHint="search"
-            className="h-11 w-full rounded-xl border border-slate-200 bg-surface pr-11 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
-          />
-          {query && (
+      <div className="sticky top-14 z-20 -mx-4 flex flex-col gap-2 bg-slate-50/90 px-4 py-2 backdrop-blur-md sm:top-16 sm:-mx-6 sm:px-6">
+        <div className="flex items-center gap-2">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Buscar no histórico</span>
+            <MdSearch
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-lg text-slate-400"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Buscar por registro, CPF ou usuário…"
+              enterKeyHint="search"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-surface pr-11 pl-10 text-sm text-slate-900 shadow-card transition outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Limpar busca"
+                className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 focus-ring hover:bg-slate-100 hover:text-slate-700">
+                <MdClose aria-hidden />
+              </button>
+            )}
+          </label>
+          <button
+            type="button"
+            onClick={() => downloadCsv(historyToCsv(filtered), `historico-${today}.csv`)}
+            disabled={filtered.length === 0}
+            aria-label="Exportar CSV"
+            title="Exporta as alterações filtradas em CSV (compatível com Excel pt-BR)"
+            className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-surface px-3 text-sm font-medium text-slate-600 focus-ring transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50">
+            <MdDownload aria-hidden className="text-lg" />
+            <span className="hidden sm:inline">CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            aria-label="Atualizar histórico"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-surface text-slate-600 focus-ring transition-colors hover:bg-slate-50 disabled:opacity-60">
+            <MdRefresh aria-hidden className={`text-lg ${isFetching ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <label htmlFor={ids.period} className="sr-only">
+            Período
+          </label>
+          <select
+            id={ids.period}
+            value={period}
+            onChange={(event) => setPeriod(event.target.value as Period)}
+            className={SELECT}>
+            {PERIODS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+
+          <label htmlFor={ids.action} className="sr-only">
+            Ação
+          </label>
+          <select
+            id={ids.action}
+            value={action}
+            onChange={(event) => setAction(event.target.value as HistoryAction | 'all')}
+            className={SELECT}>
+            <option value="all">Todas as ações</option>
+            {ACTIONS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+
+          <label htmlFor={ids.person} className="sr-only">
+            Pessoa
+          </label>
+          <select
+            id={ids.person}
+            value={person}
+            onChange={(event) => setPerson(event.target.value)}
+            className={`${SELECT} col-span-2 sm:col-span-1`}>
+            <option value="all">Todas as pessoas</option>
+            {people.map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+
+          {period === 'custom' && (
+            <div className="col-span-2 flex items-center gap-2">
+              <label htmlFor={ids.from} className="text-xs text-slate-500">
+                De
+              </label>
+              <input
+                id={ids.from}
+                type="date"
+                value={custom.from}
+                max={custom.to || today}
+                onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))}
+                className={`${SELECT} flex-1`}
+              />
+              <label htmlFor={ids.to} className="text-xs text-slate-500">
+                até
+              </label>
+              <input
+                id={ids.to}
+                type="date"
+                value={custom.to}
+                min={custom.from || undefined}
+                max={today}
+                onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))}
+                className={`${SELECT} flex-1`}
+              />
+            </div>
+          )}
+
+          {hasFilters && (
             <button
               type="button"
-              onClick={() => setQuery('')}
-              aria-label="Limpar busca"
-              className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 focus-ring hover:bg-slate-100 hover:text-slate-700">
-              <MdClose aria-hidden />
+              onClick={clearFilters}
+              className="col-span-2 h-10 rounded-xl px-3 text-sm font-medium text-emerald-700 focus-ring hover:bg-emerald-50 sm:col-span-1">
+              Limpar filtros
             </button>
           )}
-        </label>
-        <button
-          type="button"
-          onClick={() => void refetch()}
-          disabled={isFetching}
-          aria-label="Atualizar histórico"
-          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-surface text-slate-600 focus-ring transition-colors hover:bg-slate-50 disabled:opacity-60">
-          <MdRefresh aria-hidden className={`text-lg ${isFetching ? 'animate-spin' : ''}`} />
-        </button>
+        </div>
       </div>
+
+      {!isLoading && !error && (data ?? []).length > 0 && (
+        <div aria-live="polite" className="flex flex-col gap-2">
+          <p className="px-1 text-sm text-slate-600">
+            <strong className="font-semibold text-slate-900 tabular-nums">
+              {filtered.length.toLocaleString('pt-BR')}
+            </strong>{' '}
+            {filtered.length === 1 ? 'alteração' : 'alterações'}
+            {filtered.length !== (data ?? []).length &&
+              ` de ${(data ?? []).length.toLocaleString('pt-BR')} no período`}
+          </p>
+          <ul aria-label="Alterações por ação" className="flex flex-wrap gap-1.5">
+            {ACTIONS.filter((value) => counts.get(value)).map((value) => {
+              const { icon: Icon, className } = ACTION_STYLE[value];
+              const selected = action === value;
+              return (
+                <li key={value}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setAction(selected ? 'all' : value)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 text-xs font-medium focus-ring transition-colors ${
+                      selected
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-surface text-slate-600 hover:border-slate-300'
+                    }`}>
+                    <span className={`grid size-5 place-items-center rounded-full ${className}`}>
+                      <Icon aria-hidden className="text-xs" />
+                    </span>
+                    {ACTION_LABELS[value]}
+                    <span className="text-slate-400 tabular-nums">{counts.get(value)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {(data ?? []).length >= LIMIT && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Mostrando as {LIMIT.toLocaleString('pt-BR')} alterações mais recentes do período.
+              Escolha um período menor para ver as anteriores.
+            </p>
+          )}
+        </div>
+      )}
 
       {error ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
@@ -122,13 +366,21 @@ export default function HistoryList() {
             <MdHistory aria-hidden className="text-2xl" />
           </span>
           <p className="text-sm font-semibold text-slate-900">
-            {query ? 'Nada encontrado' : 'Nenhuma alteração registrada ainda'}
+            {hasFilters ? 'Nada encontrado' : 'Nenhuma alteração neste período'}
           </p>
           <p className="max-w-sm text-xs text-slate-500">
-            {query
-              ? 'Tente outro nome, CPF ou usuário.'
-              : 'Cada marcação, observação ou alteração em lote feita pelo painel aparece aqui, com quem fez e quando.'}
+            {hasFilters
+              ? 'Tente outra busca, ação ou pessoa.'
+              : 'Cada marcação, observação, inclusão, edição ou exclusão feita pelo painel aparece aqui, com quem fez e quando.'}
           </p>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-1 rounded-lg px-3 py-1.5 text-sm font-medium text-emerald-700 focus-ring hover:bg-emerald-50">
+              Limpar filtros
+            </button>
+          )}
         </div>
       ) : (
         groups.map((entries) => (
@@ -139,37 +391,13 @@ export default function HistoryList() {
               {dayLabel(entries[0]?.at ?? '', now)}
             </h2>
             <ol className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-card">
-              {entries.map((entry, index) => {
-                const { icon: Icon, className } = ACTION_STYLE[entry.action] ?? ACTION_STYLE.Status;
-                const timestamp = toTimestamp(entry.at);
-                return (
-                  <li key={`${entry.at}-${entry.rowKey}-${index}`} className="flex gap-3 p-4">
-                    <span
-                      className={`grid size-9 shrink-0 place-items-center rounded-xl ${className}`}>
-                      <Icon aria-hidden className="text-lg" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm leading-snug text-slate-700">
-                        <span className="font-semibold text-slate-900">{entry.user}</span>{' '}
-                        {describeHistoryEntry(entry)}
-                      </p>
-                      {entry.action === 'Observação' && entry.after && (
-                        <p className="mt-1 line-clamp-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
-                          “{entry.after}”
-                        </p>
-                      )}
-                      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500 tabular-nums">
-                        <time dateTime={new Date(timestamp || 0).toISOString()} title={entry.at}>
-                          {entry.at.slice(11, 16)}
-                          {now > 0 && timestamp > 0 && ` · ${formatRelativeTime(timestamp, now)}`}
-                        </time>
-                        {entry.row !== null && <span>Linha {entry.row}</span>}
-                        {entry.cpf && <span className="font-mono">{entry.cpf}</span>}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
+              {entries.map((entry, index) => (
+                <HistoryEntryItem
+                  key={`${entry.at}-${entry.rowKey}-${index}`}
+                  entry={entry}
+                  now={now}
+                />
+              ))}
             </ol>
           </section>
         ))

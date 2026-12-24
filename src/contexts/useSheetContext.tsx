@@ -40,9 +40,10 @@ import {
 } from '@/hooks/usePersistedPageSize';
 import { showUndoToast } from '@/components/ui/UndoToast';
 import type { SheetRowData } from '@/interfaces/tr-sheet';
-import type { RowRef } from '@/repositories/sheet.repository';
+import type { RecordFieldsInput, RowRef } from '@/repositories/sheet.repository';
 import {
   addRecord,
+  editRecordFields,
   getManagerTable,
   removeRecord,
   setAllRowsStatus,
@@ -155,6 +156,11 @@ export interface SheetContextValue {
    * of the sheet). Rejects on failure so the confirmation can show why.
    */
   deleteRecord: (row: SheetRowData) => Promise<void>;
+  /**
+   * Corrects CPF/CNPJ, name, CIB and property, then offers "Desfazer".
+   * Rejects on failure so the form can stay open with the error.
+   */
+  editRecord: (row: SheetRowData, fields: RecordFieldsInput) => Promise<void>;
   refetch: () => void;
 }
 
@@ -738,6 +744,47 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
     [clearSelection, markPending, queryClient]
   );
 
+  const editRecord = useCallback(
+    async (row: SheetRowData, fields: RecordFieldsInput) => {
+      markPending(row.cellRange, true);
+      let result: Awaited<ReturnType<typeof editRecordFields>>;
+      try {
+        result = await editRecordFields(row, fields);
+      } catch (editError) {
+        void queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+        throw editError;
+      } finally {
+        markPending(row.cellRange, false);
+      }
+      if (!result.changed) return;
+
+      await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+
+      const previous: RecordFieldsInput = {
+        cpf: row.cpf,
+        name: row.name,
+        cib: row.cib ?? '',
+        imovelRural: row.imovelRural ?? '',
+      };
+      showUndoToast(`${fields.name || 'Registro'} atualizado.`, async () => {
+        try {
+          await editRecordFields({ cellRange: result.cellRange, rowKey: result.rowKey }, previous);
+          await queryClient.invalidateQueries({ queryKey: SHEET_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: ['history'] });
+          toast.info('Alteração desfeita.');
+        } catch (undoError) {
+          toast.error(
+            undoError instanceof Error
+              ? `Não foi possível desfazer: ${undoError.message}`
+              : 'Não foi possível desfazer.'
+          );
+        }
+      });
+    },
+    [markPending, queryClient]
+  );
+
   // ── Context Value & Provider ────────────────────────────────────────────
   const value = useMemo<SheetContextValue>(
     () => ({
@@ -782,6 +829,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       updateSelectedStatus,
       updateObservations,
       deleteRecord,
+      editRecord,
       refetch,
     }),
     [
@@ -827,6 +875,7 @@ export default function SheetProvider({ children }: { children: ReactNode }) {
       updateSelectedStatus,
       updateObservations,
       deleteRecord,
+      editRecord,
       refetch,
     ]
   );

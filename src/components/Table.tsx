@@ -8,12 +8,14 @@ import {
   MdArrowUpward,
   MdCheck,
   MdContentCopy,
-  MdDeleteOutline,
   MdErrorOutline,
   MdSwapVert,
 } from 'react-icons/md';
 
 import { ConfirmModal } from '@/components/CustomModals';
+import RecordFormModal from '@/components/dashboard/RecordFormModal';
+import RecordHistoryModal from '@/components/history/RecordHistoryModal';
+import RowActions from '@/components/dashboard/RowActions';
 import EmptyState from '@/components/dashboard/EmptyState';
 import ObservationCell from '@/components/dashboard/ObservationCell';
 import ObservationModal from '@/components/dashboard/ObservationModal';
@@ -96,6 +98,7 @@ export default function Table() {
     updateStatus,
     updateObservations,
     deleteRecord,
+    editRecord,
     setPageSize,
     producerOf,
     focusProducer,
@@ -141,6 +144,8 @@ export default function Table() {
    */
   /** Row awaiting delete confirmation; one dialog for the whole table, like the editor. */
   const [deletingRow, setDeletingRow] = useState<SheetRowData | null>(null);
+  const [editingFieldsRow, setEditingFieldsRow] = useState<SheetRowData | null>(null);
+  const [historyRow, setHistoryRow] = useState<SheetRowData | null>(null);
 
   const editingRowLive = editingRow
     ? (paginatedRows.find((row) => row.cellRange === editingRow.cellRange) ?? editingRow)
@@ -458,15 +463,13 @@ export default function Table() {
                       </td>
 
                       <td className="px-2 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setDeletingRow(row)}
+                        <RowActions
+                          row={row}
                           disabled={isRowBusy}
-                          aria-label={`Excluir ${row.name || 'registro'}`}
-                          title="Excluir registro"
-                          className="rounded-lg p-2 text-slate-400 opacity-60 focus-ring transition group-hover/row:opacity-100 hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-30">
-                          <MdDeleteOutline aria-hidden className="text-lg" />
-                        </button>
+                          onEdit={() => setEditingFieldsRow(row)}
+                          onHistory={() => setHistoryRow(row)}
+                          onDelete={() => setDeletingRow(row)}
+                        />
                       </td>
                     </m.tr>
                   );
@@ -499,7 +502,15 @@ export default function Table() {
                   onToggleStatus={() => void updateStatus(row)}
                   onCopy={(value, key) => void copy(value, key)}
                   onEditObservations={() => setEditingRow(row)}
-                  onDelete={() => setDeletingRow(row)}
+                  actions={
+                    <RowActions
+                      row={row}
+                      disabled={isBulkMutating || pendingRanges.has(row.cellRange)}
+                      onEdit={() => setEditingFieldsRow(row)}
+                      onHistory={() => setHistoryRow(row)}
+                      onDelete={() => setDeletingRow(row)}
+                    />
+                  }
                   producer={focusedProducer ? null : producerOf(row)}
                   onFocusProducer={() => focusProducer(row)}
                 />
@@ -525,6 +536,21 @@ export default function Table() {
         onClose={() => setEditingRow(null)}
         onSave={updateObservations}
       />
+
+      {editingFieldsRow && (
+        <RecordFormModal
+          key={editingFieldsRow.cellRange}
+          open
+          editing={editingFieldsRow}
+          onClose={() => setEditingFieldsRow(null)}
+          onEdit={async (row, fields) => {
+            await editRecord(row, fields);
+            setEditingFieldsRow(null);
+          }}
+        />
+      )}
+
+      <RecordHistoryModal row={historyRow} onClose={() => setHistoryRow(null)} />
 
       <ConfirmModal
         open={deletingRow !== null}

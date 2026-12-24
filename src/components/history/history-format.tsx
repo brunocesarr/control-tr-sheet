@@ -1,6 +1,7 @@
 import {
   MdDeleteOutline,
   MdDoneAll,
+  MdEdit,
   MdHistory,
   MdNotes,
   MdPlaylistAdd,
@@ -18,6 +19,7 @@ export const ACTION_STYLE: Record<HistoryAction, { icon: typeof MdHistory; class
   Observação: { icon: MdNotes, className: 'bg-sky-50 text-sky-700' },
   Inclusão: { icon: MdPlaylistAdd, className: 'bg-violet-50 text-violet-700' },
   Exclusão: { icon: MdDeleteOutline, className: 'bg-red-50 text-red-700' },
+  Edição: { icon: MdEdit, className: 'bg-amber-50 text-amber-700' },
 };
 
 /** Entries are stored as Brasília wall-clock time ('YYYY-MM-DD HH:mm:ss'). */
@@ -40,6 +42,15 @@ export function describeHistoryEntry(entry: HistoryEntry) {
         <>
           incluiu <strong className="font-semibold text-slate-900">{entry.name || '—'}</strong>{' '}
           <span className="text-slate-500">({entry.after.toLowerCase()})</span>
+        </>
+      );
+    case 'Edição':
+      return (
+        <>
+          corrigiu <strong className="font-semibold text-slate-900">{entry.name || '—'}</strong>{' '}
+          <span className="text-slate-500">
+            ({entry.before} → {entry.after})
+          </span>
         </>
       );
     case 'Exclusão':

@@ -69,6 +69,14 @@ export interface Calls {
   created: Record<string, unknown>[];
   /** Bodies sent to DELETE /api/v1/sheet. */
   deleted: { cellRange: string; rowKey: string }[];
+  /** "METHOD path" of /api/v1/archive calls, with POST bodies. */
+  archive: { call: string; body: unknown }[];
+  /** Bodies sent to POST /api/v1/sheet/import. */
+  imported: { records: Record<string, unknown>[] }[];
+  /** Query strings of GET /api/v1/history. */
+  history: string[];
+  /** Bodies sent to PATCH /api/v1/sheet/record (corrections). */
+  edited: Record<string, unknown>[];
   /** Bodies sent to /api/v1/client-errors. */
   reports: Record<string, unknown>[];
   unexpected: string[];
@@ -83,6 +91,8 @@ export interface FakeSheet {
   failNextWriteWithServerError: () => void;
   /** Set by tests that provoke an error on purpose. */
   allowReports: boolean;
+  /** What GET /api/v1/history answers (any query). */
+  history: Record<string, unknown>[];
 }
 
 export async function mintSession(): Promise<string> {
@@ -213,6 +223,110 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
     return json(route, { cellRange: body.cellRange, hasDone: body.hasDone });
   });
 
+  await page.route('**/api/v1/archive/**', (route, request) => {
+    const url = new URL(request.url());
+    const method = request.method();
+    sheet.calls.archive.push({
+      call: `${method} ${url.pathname}`,
+      body: method === 'POST' ? parseBody(request) : null,
+    });
+    const season = {
+      id: '2025-12-20-itr-2025',
+      label: 'ITR 2025',
+      createdAt: '2025-12-20T13:00:00.000Z',
+      createdBy: 'Ana Teste',
+      total: 2,
+      done: 1,
+      pending: 1,
+      rows: 2,
+      resetDone: true,
+    };
+    if (url.pathname === '/api/v1/archive/seasons') {
+      if (method === 'POST') {
+        return json(route, { ...season, id: 'new', label: 'ITR 2026', reset: 2 }, 201);
+      }
+      return json(route, [season]);
+    }
+    if (url.pathname === '/api/v1/archive/backups') {
+      return method === 'POST' ? json(route, season, 201) : json(route, []);
+    }
+    if (method === 'POST') return json(route, { added: 1, skipped: 0 });
+    return json(route, {
+      summary: season,
+      records: [
+        {
+          row: 2,
+          rowKey: '0000000a',
+          hasDone: true,
+          cpf: '111.444.777-35',
+          name: 'ANA PEREIRA',
+          cib: '',
+          imovelRural: '',
+          observations: '',
+          now: 'pending',
+        },
+        {
+          row: 3,
+          rowKey: '0000000b',
+          hasDone: false,
+          cpf: '935.411.347-80',
+          name: 'ZECA ANTIGO',
+          cib: '',
+          imovelRural: '',
+          observations: '',
+          now: 'missing',
+        },
+      ],
+    });
+  });
+
+  await page.route('**/api/v1/sheet/import', async (route, request) => {
+    const body = parseBody(request) as Calls['imported'][number];
+    sheet.calls.imported.push(body);
+    let line = Math.max(...sheet.rows.map((r) => Number(r.cellRange.slice(1))));
+    for (const record of body.records) {
+      line += 1;
+      sheet.rows.push({
+        cellRange: `B${line}`,
+        rowKey: line.toString(16).padStart(8, '0'),
+        ...statusOf(record.hasDone === true),
+        cpf: String(record.cpf),
+        name: String(record.name),
+        cib: record.cib ? String(record.cib) : undefined,
+      });
+    }
+    return json(route, { added: body.records.length, skipped: [] }, 201);
+  });
+
+  await page.route('**/api/v1/sheet/record', async (route, request) => {
+    if (request.method() !== 'PATCH') return route.abort();
+    const body = parseBody(request) as Record<string, string>;
+    sheet.calls.edited.push(body);
+    const row = sheet.rows.find((r) => r.cellRange === body.cellRange && r.rowKey === body.rowKey);
+    if (!row) return json(route, { message: ROW_MISMATCH_MESSAGE, code: 'row-mismatch' }, 409);
+    const digits = (value: unknown) => String(value ?? '').replace(/[^0-9A-Z]/gi, '');
+    const clash = sheet.rows.find(
+      (r) => r !== row && digits(r.cpf) === digits(body.cpf) && digits(r.cib) === digits(body.cib)
+    );
+    if (clash) {
+      return json(
+        route,
+        {
+          message: `Já existe um registro com este CPF/CNPJ e CIB (linha ${clash.cellRange.slice(1)} da planilha).`,
+          code: 'duplicate',
+        },
+        409
+      );
+    }
+    Object.assign(row, {
+      cpf: body.cpf,
+      name: body.name,
+      cib: body.cib || undefined,
+      imovelRural: body.imovelRural || undefined,
+    });
+    return json(route, { cellRange: row.cellRange, rowKey: row.rowKey, changed: true });
+  });
+
   await page.route('**/api/v1/sheet/update-all-status', (route, request) => {
     const body = parseBody(request) as Calls['bulk'][number];
     sheet.calls.bulk.push(body);
@@ -251,23 +365,10 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
     return route.fulfill({ status: 204 });
   });
 
-  await page.route('**/api/v1/history**', (route) =>
-    json(route, [
-      {
-        at: '2026-12-22 09:30:00',
-        user: 'Ana Teste',
-        email: USER.email,
-        action: 'Status',
-        row: 3,
-        cpf: '529.982.247-25',
-        name: 'BRUNO COSTA',
-        cib: '3.000.000-0',
-        before: 'NÃO ENTREGUE',
-        after: 'ENTREGUE',
-        rowKey: '00000003',
-      },
-    ])
-  );
+  await page.route('**/api/v1/history**', (route, request) => {
+    sheet.calls.history.push(new URL(request.url()).searchParams.toString());
+    return json(route, sheet.history);
+  });
 }
 
 const statusOf = (hasDone: boolean) => ({
@@ -287,12 +388,31 @@ export const test = base.extend<{ sheet: FakeSheet }>({
         observations: [],
         created: [],
         deleted: [],
+        edited: [],
+        history: [],
+        imported: [],
+        archive: [],
         reports: [],
         unexpected: [],
       },
       failNextWriteWithMismatch: () => {},
       failNextWriteWithServerError: () => {},
       allowReports: false,
+      history: [
+        {
+          at: '2026-12-22 09:30:00',
+          user: 'Ana Teste',
+          email: USER.email,
+          action: 'Status',
+          row: 3,
+          cpf: '529.982.247-25',
+          name: 'BRUNO COSTA',
+          cib: '3.000.000-0',
+          before: 'NÃO ENTREGUE',
+          after: 'ENTREGUE',
+          rowKey: '00000003',
+        },
+      ],
     };
     await context.addCookies([
       { name: E2E_SESSION_COOKIE, value: await mintSession(), url: E2E_BASE_URL, httpOnly: true },

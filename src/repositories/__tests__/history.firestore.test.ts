@@ -150,3 +150,12 @@ describe('history in Firestore', () => {
     expect(importId(first, 0)).not.toBe(importId(first, 1));
   });
 });
+
+describe('history periods', () => {
+  it('turns Brasília days into instants, end exclusive', async () => {
+    const { dayStart } = await load();
+    expect(dayStart('2026-12-01')?.toISOString()).toBe('2026-12-01T03:00:00.000Z');
+    expect(dayStart('2026-12-31', 1)?.toISOString()).toBe('2027-01-01T03:00:00.000Z');
+    expect(dayStart(undefined)).toBeUndefined();
+  });
+});

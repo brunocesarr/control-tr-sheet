@@ -11,6 +11,7 @@ import {
   appendHistoryToFirestore,
   ensureSheetHistoryImported,
   readHistoryFromFirestore,
+  type HistoryQuery,
 } from '@/repositories/history.firestore';
 import {
   invalidateDocumentCache,
@@ -182,10 +183,7 @@ export function recordHistory(entries: HistoryEntry[]): void {
 }
 
 /** Newest first. `rowKey` narrows to one record. */
-export async function readHistory(params: {
-  limit: number;
-  rowKey?: string;
-}): Promise<HistoryEntry[]> {
+export async function readHistory(params: HistoryQuery): Promise<HistoryEntry[]> {
   if (!usesFirestore()) return readHistoryFromSheet(params);
   await ensureSheetHistoryImported(() => readHistoryFromSheet({ limit: Number.MAX_SAFE_INTEGER }));
   return readHistoryFromFirestore(params);
@@ -194,10 +192,9 @@ export async function readHistory(params: {
 async function readHistoryFromSheet({
   limit,
   rowKey,
-}: {
-  limit: number;
-  rowKey?: string;
-}): Promise<HistoryEntry[]> {
+  from,
+  to,
+}: HistoryQuery): Promise<HistoryEntry[]> {
   const sheet = await findHistorySheet();
   if (!sheet) return [];
 
@@ -208,6 +205,9 @@ async function readHistoryFromSheet({
     if (!row) continue;
     const entry = fromRow((key) => String(row.get(key) ?? '').trim());
     if (rowKey && entry.rowKey !== rowKey) continue;
+    // 'YYYY-MM-DD HH:mm:ss' sorts as text, so dates compare as strings.
+    if (from && entry.at.slice(0, 10) < from) continue;
+    if (to && entry.at.slice(0, 10) > to) continue;
     entries.push(entry);
   }
   return entries;

@@ -4,7 +4,7 @@ import {
   exportJWK,
   generateKeyPair,
   type JWTPayload,
-  type KeyLike,
+  type CryptoKey,
 } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -13,9 +13,9 @@ import { verifyFirebaseIdToken } from '@/helpers/firebase-token';
 const PROJECT = 'demo-project';
 const KID = 'test-key';
 
-let privateKey: KeyLike;
+let privateKey: CryptoKey;
 let keySet: ReturnType<typeof createLocalJWKSet>;
-let otherKey: KeyLike;
+let otherKey: CryptoKey;
 
 beforeAll(async () => {
   const pair = await generateKeyPair('RS256');

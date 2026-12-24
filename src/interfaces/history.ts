@@ -1,6 +1,12 @@
 /** What kind of change a history entry records. */
 export type HistoryAction =
-  'Status' | 'Status em lote' | 'Zerar temporada' | 'Observação' | 'Inclusão' | 'Exclusão';
+  | 'Status'
+  | 'Status em lote'
+  | 'Zerar temporada'
+  | 'Observação'
+  | 'Inclusão'
+  | 'Exclusão'
+  | 'Edição';
 
 /**
  * One line of the "Histórico" tab: who changed which record, when, and from

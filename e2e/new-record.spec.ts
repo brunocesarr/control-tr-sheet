@@ -82,7 +82,8 @@ test.describe('delete record', () => {
   });
 
   test('asks first, deletes, and can put the record back', async ({ page, sheet }) => {
-    await page.getByRole('button', { name: 'Excluir BRUNO COSTA' }).click();
+    await page.getByRole('button', { name: 'Ações para BRUNO COSTA' }).click();
+    await page.getByRole('menuitem', { name: /^Excluir/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Excluir registro' });
     await expect(dialog).toContainText('A linha 3 de BRUNO COSTA (CIB 3.000.000-0)');
 
@@ -103,12 +104,66 @@ test.describe('delete record', () => {
   });
 
   test('cancelling deletes nothing', async ({ page, sheet }) => {
-    await page.getByRole('button', { name: 'Excluir BRUNO COSTA' }).click();
+    await page.getByRole('button', { name: 'Ações para BRUNO COSTA' }).click();
+    await page.getByRole('menuitem', { name: /^Excluir/ }).click();
     await page
       .getByRole('dialog', { name: 'Excluir registro' })
       .getByRole('button', { name: 'Cancelar' })
       .click();
     await expect(record(page, 'BRUNO COSTA')).toBeVisible();
     expect(sheet.calls.deleted).toEqual([]);
+  });
+});
+
+test.describe('edit record', () => {
+  test.beforeEach(async ({ page, sheet }) => {
+    void sheet;
+    await page.goto('/registros');
+    await expect(record(page, 'DANIEL ROCHA')).toBeVisible();
+  });
+
+  test('corrects a record, then undoes it', async ({ page, sheet }) => {
+    await page.getByRole('button', { name: 'Ações para DANIEL ROCHA' }).click();
+    await page.getByRole('menuitem', { name: /^Editar/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Editar registro' });
+    await expect(dialog).toContainText('Linha 6 da planilha');
+
+    const save = dialog.getByRole('button', { name: 'Salvar alterações' });
+    await expect(save).toBeDisabled(); // nothing changed yet
+    await dialog.getByLabel('Nome do contribuinte *').fill('daniel rocha neto');
+    await save.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(record(page, 'DANIEL ROCHA NETO')).toBeVisible();
+    expect(sheet.calls.edited[0]).toMatchObject({
+      cellRange: 'B6',
+      name: 'DANIEL ROCHA NETO',
+      cpf: '987.654.321-00',
+      cib: '6.000.000-0',
+    });
+
+    await page.getByRole('button', { name: 'Desfazer' }).click();
+    await expect(page.getByText('Alteração desfeita.')).toBeVisible();
+    await expect(record(page, 'DANIEL ROCHA')).toBeVisible();
+    expect(sheet.calls.edited.at(-1)).toMatchObject({ name: 'DANIEL ROCHA' });
+  });
+
+  test("refuses another record's CPF and CIB", async ({ page }) => {
+    await page.getByRole('button', { name: 'Ações para DANIEL ROCHA' }).click();
+    await page.getByRole('menuitem', { name: /^Editar/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Editar registro' });
+
+    await dialog.getByLabel('CPF ou CNPJ *').fill('529.982.247-25');
+    await dialog.getByLabel('CIB').fill('3.000.000-0');
+    await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
+    await expect(
+      dialog.getByText('Já existe um registro com este CPF/CNPJ e CIB (linha 3 da planilha).')
+    ).toBeVisible();
+  });
+
+  test("opens the record's history", async ({ page }) => {
+    await page.getByRole('button', { name: 'Ações para DANIEL ROCHA' }).click();
+    await page.getByRole('menuitem', { name: /^Histórico/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Histórico do registro' })).toBeVisible();
   });
 });
