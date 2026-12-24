@@ -12,6 +12,7 @@ import { reconcileSession } from '@/helpers/session-access';
 const AUTHENTICATED_ROUTES = [
   '/home',
   '/registros',
+  '/produtores',
   '/history',
   '/users',
   '/arquivo',
@@ -19,7 +20,7 @@ const AUTHENTICATED_ROUTES = [
 ] as const;
 
 /** Require a valid session AND the operator or admin role. */
-const OPERATOR_ROUTES = ['/home', '/registros', '/history'] as const;
+const OPERATOR_ROUTES = ['/home', '/registros', '/produtores', '/history'] as const;
 
 /** Require a valid session AND the admin role. */
 const ADMIN_ONLY_ROUTES = ['/users', '/arquivo'] as const;

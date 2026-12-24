@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import DashboardOverview from '@/components/dashboard/DashboardOverview';
+import SeasonComparisonCard from '@/components/dashboard/SeasonComparisonCard';
 import SheetRevisionWatcher from '@/components/dashboard/SheetRevisionWatcher';
 import SyncIndicator from '@/components/dashboard/SyncIndicator';
 import Navbar from '@/components/Navbar';
@@ -11,10 +12,11 @@ export const metadata: Metadata = { title: 'Visão geral' };
 
 /**
  * The season at a glance: headline numbers, progress, deliveries over time,
- * who to call first and the latest changes. The list itself is /registros;
- * every number here links into it, already filtered.
+ * who to call first, the latest changes and (admins) the comparison with the
+ * last closed season. The list itself is /registros; every number here links
+ * into it, already filtered.
  *
- * Admin-only (proxy.ts).
+ * Admins and operators (proxy.ts).
  */
 export default function HomePage() {
   return (
@@ -27,6 +29,7 @@ export default function HomePage() {
           </Navbar>
           <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-4 pt-4 pb-8 sm:px-6 sm:pt-6">
             <DashboardOverview />
+            <SeasonComparisonCard />
           </div>
         </main>
       </SheetProvider>
