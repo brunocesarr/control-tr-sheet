@@ -1,41 +1,67 @@
 'use client';
 
-import { AES, enc } from 'crypto-js';
-
-import { clientEnv } from '@/configs/env.client';
+import { LocalStorageKeysCache } from '@/configs/local-storage-keys';
 
 /**
- * TTL-aware localStorage wrapper.
+ * TTL-aware localStorage wrapper. Plain JSON, on purpose.
  *
- * ⚠️ SECURITY NOTE
- * The previous version called `AES.decrypt(item, 'sw')` — a hardcoded
- * two-character key. Client-side encryption is fundamentally obfuscation:
- * whatever key we use ships inside the JS bundle and is readable by anyone
- * with devtools. The key now comes from an env var purely so it differs per
- * deployment, and the API is named to make the guarantee explicit.
+ * Earlier versions "encrypted" values with AES and a key from
+ * NEXT_PUBLIC_STORAGE_OBFUSCATION_KEY. Every NEXT_PUBLIC_* value ships inside
+ * the JS bundle, so that key protected nothing, while the "Secret" label on
+ * Vercel suggested it did. The AES layer and the variable were removed
+ * instead of pretending.
  *
- * RULE: never put credentials, tokens or personal data here. The session
- * token lives in an httpOnly cookie precisely because JS must not read it.
+ * RULE: only UI preferences live here. Never credentials, tokens or personal
+ * data (CPF/CNPJ, names, observations). The same policy as public/sw.js,
+ * which caches no page or API response for exactly this reason. The session
+ * token lives in an httpOnly cookie because JS must not read it.
+ *
+ * Migration: values written by the AES version are not valid JSON, so they
+ * are dropped on first read and the preference falls back to its default.
  */
 
 const DEFAULT_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const ENVELOPE_VERSION = 2;
 
 interface StoredEnvelope<T> {
+  v: typeof ENVELOPE_VERSION;
   value: T;
   expiresAt: number | null;
 }
 
+/**
+ * Keys older versions wrote that must not linger on the device. The cached
+ * sheet payload contained CPF/CNPJ and names.
+ */
+const LEGACY_KEYS = [LocalStorageKeysCache.CACHE_SHEET_TR_DATA] as const;
+
 const isBrowser = () => typeof window !== 'undefined' && !!window.localStorage;
 
-function obfuscate<T>(envelope: StoredEnvelope<T>): string {
-  return AES.encrypt(JSON.stringify(envelope), clientEnv.storageObfuscationKey).toString();
+let legacyPurged = false;
+function purgeLegacyOnce(): void {
+  if (legacyPurged) return;
+  legacyPurged = true;
+  try {
+    LEGACY_KEYS.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    /* storage disabled — nothing to purge */
+  }
 }
 
-function deobfuscate<T>(raw: string): StoredEnvelope<T> | null {
+function isEnvelope(value: unknown): value is StoredEnvelope<unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    candidate.v === ENVELOPE_VERSION &&
+    'value' in candidate &&
+    (candidate.expiresAt === null || typeof candidate.expiresAt === 'number')
+  );
+}
+
+function parse<T>(raw: string): StoredEnvelope<T> | null {
   try {
-    const plaintext = AES.decrypt(raw, clientEnv.storageObfuscationKey).toString(enc.Utf8);
-    if (!plaintext) return null;
-    return JSON.parse(plaintext) as StoredEnvelope<T>;
+    const parsed: unknown = JSON.parse(raw);
+    return isEnvelope(parsed) ? (parsed as StoredEnvelope<T>) : null;
   } catch {
     return null;
   }
@@ -43,13 +69,14 @@ function deobfuscate<T>(raw: string): StoredEnvelope<T> | null {
 
 function getItem<T>(key: string): T | null {
   if (!isBrowser()) return null;
+  purgeLegacyOnce();
 
   const raw = window.localStorage.getItem(key);
   if (!raw) return null;
 
-  const envelope = deobfuscate<T>(raw);
+  const envelope = parse<T>(raw);
   if (!envelope) {
-    // Key rotated or data corrupted — drop it rather than throw.
+    // Legacy AES value or corrupted data — drop it rather than throw.
     window.localStorage.removeItem(key);
     return null;
   }
@@ -64,14 +91,16 @@ function getItem<T>(key: string): T | null {
 
 function setItem<T>(key: string, value: T, ttlMs: number | null = DEFAULT_TTL_MS): void {
   if (!isBrowser()) return;
+  purgeLegacyOnce();
 
   const envelope: StoredEnvelope<T> = {
+    v: ENVELOPE_VERSION,
     value,
     expiresAt: ttlMs === null ? null : Date.now() + ttlMs,
   };
 
   try {
-    window.localStorage.setItem(key, obfuscate(envelope));
+    window.localStorage.setItem(key, JSON.stringify(envelope));
   } catch (error) {
     // QuotaExceededError / Safari private mode — caching is best-effort.
     console.warn(`[localStorage] Could not persist "${key}".`, error);

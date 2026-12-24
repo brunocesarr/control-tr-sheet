@@ -2,7 +2,7 @@ import { test as base, expect, type Page, type Request, type Route } from '@play
 import { SignJWT } from 'jose';
 
 import { ROW_MISMATCH_MESSAGE } from '../src/helpers/row-identity';
-import { E2E_APPWRITE_ENDPOINT, E2E_BASE_URL, E2E_JWT_SECRET, E2E_SESSION_COOKIE } from './env';
+import { E2E_BASE_URL, E2E_JWT_SECRET, E2E_SESSION_COOKIE } from './env';
 
 /**
  * Shared fixtures: a signed-in admin, an in-memory spreadsheet behind
@@ -26,23 +26,11 @@ export interface FakeRow {
   deliveredAt?: string;
 }
 
+/** Must match OWNER_EMAILS in env.ts, so access never depends on the sheet. */
 const USER = {
-  $id: 'e2e-user',
+  uid: 'e2e-user',
   name: 'Ana Teste',
   email: 'ana@e2e.test',
-  labels: ['admin'],
-  status: true,
-  emailVerification: true,
-  phoneVerification: false,
-  mfa: false,
-  prefs: {},
-  targets: [],
-  accessedAt: '2026-12-22T12:00:00.000Z',
-  registration: '2026-01-01T12:00:00.000Z',
-  passwordUpdate: '2026-01-01T12:00:00.000Z',
-  $createdAt: '2026-01-01T12:00:00.000Z',
-  $updatedAt: '2026-12-22T12:00:00.000Z',
-  phone: '',
 };
 
 /** Rows with valid CPFs; two properties share one producer. */
@@ -101,7 +89,7 @@ export async function mintSession(): Promise<string> {
     name: USER.name,
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-    .setSubject(USER.$id)
+    .setSubject(USER.uid)
     .setIssuer('control-tr-sheet')
     .setAudience('control-tr-sheet:web')
     .setIssuedAt()
@@ -128,18 +116,18 @@ async function installFakes(page: Page, sheet: FakeSheet): Promise<void> {
     return route.abort();
   });
 
-  // Session: reading the cookie is the real server route (it only verifies the
-  // JWT). Creating or deleting it would call Appwrite server-side: faked.
+  // Session: reading the cookie is the real server route (it verifies the JWT,
+  // and the user is an owner, so no sheet is read). Creating or deleting it
+  // would need Firebase: faked. With a cookie that has time left, the page
+  // never loads Firebase at all.
   await page.route('**/api/v1/auth/session', (route) =>
     route.request().method() === 'GET' ? route.continue() : json(route, { ok: true })
   );
 
-  await page.route(`${E2E_APPWRITE_ENDPOINT}/**`, (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (route.request().method() === 'GET' && pathname.endsWith('/account')) {
-      return json(route, USER);
-    }
-    return json(route, { message: 'not mocked', code: 404 }, 404);
+  // Firebase Auth must never be reached from a test.
+  await page.route(/(identitytoolkit|securetoken)\.googleapis\.com/, (route) => {
+    sheet.calls.unexpected.push(`${route.request().method()} ${route.request().url()}`);
+    return route.abort();
   });
 
   await page.route('**/api/v1/sheet', async (route, request) => {

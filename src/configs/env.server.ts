@@ -31,12 +31,24 @@ function optionalNumber(name: string, fallback: number): number {
 }
 
 /** Google service-account keys arrive with escaped newlines from most hosts. */
-function normalisePrivateKey(raw: string): string {
+function normalisePrivateKey(raw: string, name = 'GOOGLE_PRIVATE_KEY'): string {
   const key = raw.replace(/\\n/g, '\n').replace(/^["']|["']$/g, '');
   if (!key.includes('BEGIN PRIVATE KEY')) {
-    throw new MissingEnvError('GOOGLE_PRIVATE_KEY', 'does not look like a PEM private key');
+    throw new MissingEnvError(name, 'does not look like a PEM private key');
   }
   return key;
+}
+
+/** Firebase Admin service account, used by the "Usuários" screen. */
+export interface FirebaseAdminConfig {
+  clientEmail: string;
+  privateKey: string;
+}
+
+/** Upstash Redis REST endpoint + token, used by the cross-instance write lock. */
+export interface RedisRestConfig {
+  url: string;
+  token: string;
 }
 
 export const serverEnv = {
@@ -97,39 +109,74 @@ export const serverEnv = {
   },
 
   /**
-   * Shared secret for scheduled endpoints under /api/v1/cron/*.
-   *
-   * Vercel Cron sends this as `Authorization: Bearer <value>` automatically
-   * once CRON_SECRET is set as a project env var. The GitHub Actions workflow
-   * sends the same header from a repository secret.
-   *
-   * Minimum 16 characters — this is the only thing standing between a public
-   * URL and unlimited invocations of your Appwrite rate limit.
+   * Tab listing who may sign in and with which role (see user-access.ts).
+   * Created with its header row on first use if it does not exist.
    */
-  get cronSecret(): string {
-    const secret = required('CRON_SECRET', 'generate one with `openssl rand -hex 32`');
-    if (secret.length < 16) {
-      throw new MissingEnvError(
-        'CRON_SECRET',
-        `must be at least 16 characters (got ${secret.length})`
-      );
-    }
-    return secret;
+  get usersTabName(): string {
+    return process.env.GOOGLE_SHEET_USERS_TAB_NAME?.trim() || 'Usuários';
   },
 
   /**
-   * Appwrite server API key, scope `health.read` only.
+   * The app's owners (the developer), comma-separated e-mails. Always allowed
+   * in, always admin, whatever the "Usuários" tab says, so nobody can lock the
+   * owner out by editing the sheet. Lower-cased for comparison.
    *
-   * OPTIONAL — omitting it leaves /api/v1/health working correctly, but the
-   * keep-alive can no longer prove it reset the inactivity timer, because
-   * Appwrite's Health API answers 401 without a key and a rejected request may
-   * not count as activity.
-   *
-   * Never prefix with NEXT_PUBLIC_: this key is server-only.
+   * OPTIONAL — empty means access comes from the tab alone.
    */
-  get appwriteApiKey(): string | null {
-    const key = process.env.APPWRITE_API_KEY?.trim();
-    return key && key.length > 0 ? key : null;
+  get ownerEmails(): readonly string[] {
+    return (process.env.OWNER_EMAILS ?? '')
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => email.length > 0);
+  },
+
+  /**
+   * Firebase Admin service account (Console do Firebase → Project settings →
+   * Service accounts → Generate new private key): `client_email` and
+   * `private_key` of that JSON. Lets the admin create accounts, set passwords
+   * and block people from the "Usuários" screen (helpers/firebase-admin.ts).
+   *
+   * OPTIONAL — without it the screen reports that it is not configured, and
+   * accounts are managed in the Firebase Console instead. Set both or neither.
+   */
+  get firebaseAdmin(): FirebaseAdminConfig | null {
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
+    const rawKey = process.env.FIREBASE_PRIVATE_KEY?.trim();
+    if (!clientEmail && !rawKey) return null;
+    if (!clientEmail || !rawKey) {
+      throw new MissingEnvError(
+        'FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY',
+        'set both or neither'
+      );
+    }
+    return { clientEmail, privateKey: normalisePrivateKey(rawKey, 'FIREBASE_PRIVATE_KEY') };
+  },
+
+  /**
+   * Upstash Redis (REST) backing the cross-instance write lock
+   * (helpers/write-lock.ts).
+   *
+   * Accepts the Upstash names and the names injected by the Vercel Marketplace
+   * integration (KV_REST_API_URL / KV_REST_API_TOKEN).
+   *
+   * OPTIONAL — without it, spreadsheet writes are serialised per instance
+   * only. Set both values or neither.
+   */
+  get redisRest(): RedisRestConfig | null {
+    const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL)?.trim();
+    const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN)?.trim();
+
+    if (!url && !token) return null;
+    if (!url || !token) {
+      throw new MissingEnvError(
+        'UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN',
+        'set both or neither'
+      );
+    }
+    if (!/^https?:\/\//.test(url)) {
+      throw new MissingEnvError('UPSTASH_REDIS_REST_URL', 'must be an http(s) URL');
+    }
+    return { url: url.replace(/\/+$/, ''), token };
   },
 } as const;
 
@@ -139,8 +186,9 @@ export const serverEnv = {
  */
 export function assertServerEnv(): void {
   void serverEnv.jwtSecret;
-  void serverEnv.cronSecret;
-  void serverEnv.appwriteApiKey;
+  void serverEnv.ownerEmails;
+  void serverEnv.firebaseAdmin;
+  void serverEnv.redisRest;
   void serverEnv.googleSheetId;
   void serverEnv.googleServiceAccountEmail;
   void serverEnv.googlePrivateKey;

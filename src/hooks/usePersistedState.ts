@@ -8,8 +8,8 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
  * Uses `useSyncExternalStore` rather than the usual `useState` + `useEffect`
  * hydration dance for two reasons:
  *
- *   1. The repo's lint config flags `react-hooks/set-state-in-effect` (see the
- *      note in NewEmailModal), which the read-on-mount pattern trips.
+ *   1. The repo's lint config flags `react-hooks/set-state-in-effect`, which
+ *      the read-on-mount pattern trips.
  *   2. `getServerSnapshot` gives SSR the fallback while the client reads the
  *      real value on the first commit — no flash, no mismatch warning.
  *

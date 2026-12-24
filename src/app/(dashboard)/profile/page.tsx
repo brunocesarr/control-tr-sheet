@@ -10,12 +10,11 @@ import {
   MdPersonOutline,
   MdVisibility,
   MdVisibilityOff,
-  MdWarningAmber,
 } from 'react-icons/md';
 import { toast } from 'react-toastify';
 
 import Container from '@/components/Container';
-import { AlertModal, ConfirmModal, NewEmailModal } from '@/components/CustomModals';
+import { AlertModal, ConfirmModal } from '@/components/CustomModals';
 import Loader from '@/components/Loader';
 import Navbar from '@/components/Navbar';
 import PasswordStrength from '@/components/profile/PasswordStrength';
@@ -26,13 +25,11 @@ import { listContainer } from '@/configs/motion';
 import { AuthContext } from '@/contexts/useAuthContext';
 import { describePasswordRules, validateName, validatePassword } from '@/helpers/validators';
 
-type TabId = 'account' | 'security' | 'danger';
+type TabId = 'account' | 'security';
 
 const TABS: TabDefinition<TabId>[] = [
   { id: 'account', label: 'Conta', icon: MdBadge },
   { id: 'security', label: 'Segurança', icon: MdLockOutline },
-  // tone drives a red pill instead of the neutral slate one.
-  { id: 'danger', label: 'Zona de risco', icon: MdWarningAmber, tone: 'danger', alert: true },
 ];
 
 /** Narrows unknown catch values into a user-facing string. */
@@ -66,16 +63,8 @@ const EYE_BUTTON =
   'absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900';
 
 export default function ProfilePage() {
-  const {
-    isLoading,
-    loggedInUser,
-    isAdmin,
-    logout,
-    updateName,
-    updateEmail,
-    updatePassword,
-    deactivateAccount,
-  } = useContext(AuthContext);
+  const { isLoading, loggedInUser, isAdmin, logout, updateName, updatePassword } =
+    useContext(AuthContext);
 
   const [tab, setTab] = useState<TabId>('account');
 
@@ -89,9 +78,7 @@ export default function ProfilePage() {
   // ── Modal + submission state ──────────────────────────────────────────────
   const [openAlertModal, setOpenAlertModal] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [openEmailModal, setOpenEmailModal] = useState(false);
   const [openLogoutModal, setOpenLogoutModal] = useState(false);
-  const [openDeactivateModal, setOpenDeactivateModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<'name' | 'password' | null>(null);
 
   const passwordRules = useMemo(() => describePasswordRules(newPassword), [newPassword]);
@@ -127,15 +114,6 @@ export default function ProfilePage() {
     }
   };
 
-  const handleNewEmail = async (email: string, password: string) => {
-    try {
-      await updateEmail(email, password);
-      toast.success('E-mail alterado com sucesso.');
-    } catch (error) {
-      showError(error, 'Não foi possível alterar o e-mail. Verifique a senha informada.');
-    }
-  };
-
   const handleNewPassword = async () => {
     if (!oldPassword) return fail('Informe sua senha atual.');
     if (!validatePassword(newPassword)) return fail('A nova senha não atende aos requisitos.');
@@ -162,14 +140,6 @@ export default function ProfilePage() {
       setOpenLogoutModal(false);
     } catch (error) {
       showError(error, 'Não foi possível sair da conta.');
-    }
-  };
-
-  const handleDeactivate = async () => {
-    try {
-      await deactivateAccount();
-    } catch (error) {
-      showError(error, 'Não foi possível desativar a conta.');
     }
   };
 
@@ -274,7 +244,7 @@ export default function ProfilePage() {
 
                 <SettingsCard
                   title="Endereço de e-mail"
-                  description="Por segurança, sua senha atual é solicitada ao alterar o e-mail."
+                  description="É com este e-mail que você entra. Para trocá-lo, fale com o administrador."
                   icon={MdAlternateEmail}>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                     {/* Dashed border + lock icon: this is a value, not a field. */}
@@ -285,15 +255,6 @@ export default function ProfilePage() {
                         Atual
                       </span>
                     </span>
-
-                    <m.button
-                      type="button"
-                      onClick={() => setOpenEmailModal(true)}
-                      disabled={pendingAction !== null}
-                      whileTap={{ scale: 0.97 }}
-                      className={PRIMARY}>
-                      Alterar e-mail
-                    </m.button>
                   </div>
                 </SettingsCard>
               </>
@@ -395,50 +356,11 @@ export default function ProfilePage() {
                 </AnimatePresence>
               </SettingsCard>
             )}
-
-            {/* ── Zona de risco ─────────────────────────────────────────── */}
-            {tab === 'danger' && (
-              <SettingsCard
-                tone="danger"
-                title="Desativar conta"
-                description="Sua conta será bloqueada e você perderá o acesso imediatamente. Um administrador pode reativá-la posteriormente."
-                icon={MdWarningAmber}>
-                <ul className="flex flex-col gap-2 text-sm text-red-800">
-                  <li className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
-                    Você será desconectado de todos os dispositivos.
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
-                    Os dados da planilha permanecem intactos.
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
-                    Somente um administrador pode reverter esta ação.
-                  </li>
-                </ul>
-
-                <m.button
-                  type="button"
-                  onClick={() => setOpenDeactivateModal(true)}
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.97 }}
-                  className="mt-4 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-500">
-                  Desativar minha conta
-                </m.button>
-              </SettingsCard>
-            )}
           </m.div>
         </AnimatePresence>
       </Container>
 
       {/* ── Modals ───────────────────────────────────────────────────────── */}
-      <NewEmailModal
-        open={openEmailModal}
-        setOpen={setOpenEmailModal}
-        confirmAction={handleNewEmail}
-      />
-
       <ConfirmModal
         open={openLogoutModal}
         setOpen={setOpenLogoutModal}
@@ -448,16 +370,6 @@ export default function ProfilePage() {
         confirmLabel="Sair"
         destructive={false}
         confirmAction={handleLogout}
-      />
-
-      <ConfirmModal
-        open={openDeactivateModal}
-        setOpen={setOpenDeactivateModal}
-        title="Desativar conta"
-        message="Você perderá o acesso imediatamente e será desconectado. Deseja continuar?"
-        confirmLabel="Sim, desativar"
-        requireTyping="DESATIVAR"
-        confirmAction={handleDeactivate}
       />
 
       <AlertModal open={openAlertModal} setOpen={setOpenAlertModal} errorMessage={errorMessage} />

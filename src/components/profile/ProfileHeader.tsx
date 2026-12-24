@@ -1,21 +1,15 @@
 'use client';
 
-import type { Models } from 'appwrite';
 import * as m from 'motion/react-m';
 import { MdCheck, MdContentCopy, MdLogout, MdVerifiedUser } from 'react-icons/md';
 
 import Avatar from '@/components/ui/Avatar';
+import type { AppUser } from '@/contexts/useAuthContext';
 import { fadeInUp, springSnappy } from '@/configs/motion';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 
-const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
-  day: '2-digit',
-  month: 'long',
-  year: 'numeric',
-});
-
 interface ProfileHeaderProps {
-  user: Models.User<Models.Preferences>;
+  user: AppUser;
   isAdmin: boolean;
   onLogout: () => void;
 }
@@ -89,10 +83,6 @@ export default function ProfileHeader({ user, isAdmin, onLogout }: ProfileHeader
                 )}
               </button>
             </div>
-
-            <p id="profile-created-at" className="mt-1 text-xs text-slate-400">
-              Membro desde {dateFormatter.format(new Date(user.$createdAt))}
-            </p>
           </div>
         </div>
 

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useContext, useState } from 'react';
 
 import AuthShell from '@/components/auth/AuthShell';
@@ -23,8 +22,6 @@ export default function LoginPage() {
   // Read after hydration, so /login stays fully prerendered (see useSearchParam).
   const reason = useSearchParam('reason');
   const sessionExpired = reason === 'expired';
-  const justRegistered = reason === 'registered';
-  const passwordReset = reason === 'reset';
 
   const emailError = touched.email && !validateEmail(email) ? 'Informe um e-mail válido.' : '';
   const passwordError = touched.password && !password ? 'Informe sua senha.' : '';
@@ -48,11 +45,6 @@ export default function LoginPage() {
     }
   };
 
-  /** Preserve the original destination when bouncing between auth screens. */
-  const redirectTo = useSearchParam('redirectTo');
-  const withRedirect = (path: string) =>
-    redirectTo ? `${path}?redirectTo=${encodeURIComponent(redirectTo)}` : path;
-
   return (
     <AuthShell
       eyebrow="Acesso restrito"
@@ -60,12 +52,7 @@ export default function LoginPage() {
       subtitle="Entre com suas credenciais para acessar o painel."
       footer={
         <p className="text-center text-sm text-slate-600">
-          Ainda não tem conta?{' '}
-          <Link
-            href={withRedirect('/register')}
-            className="font-semibold text-emerald-600 hover:text-emerald-500">
-            Criar conta
-          </Link>
+          Ainda não tem acesso ou esqueceu a senha? Fale com o administrador.
         </p>
       }>
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
@@ -73,12 +60,6 @@ export default function LoginPage() {
           <FormBanner tone="info">
             Sua sessão expirou por inatividade. Entre novamente para continuar.
           </FormBanner>
-        )}
-        {justRegistered && (
-          <FormBanner tone="success">Conta criada! Entre com suas credenciais.</FormBanner>
-        )}
-        {passwordReset && (
-          <FormBanner tone="success">Senha redefinida. Entre com a nova senha.</FormBanner>
         )}
         {formError && <FormBanner tone="error">{formError}</FormBanner>}
 
@@ -95,24 +76,17 @@ export default function LoginPage() {
           autoFocus
         />
 
-        <div className="flex flex-col gap-1.5">
-          <TextField
-            label="Senha"
-            type="password"
-            autoComplete="current-password"
-            placeholder="••••••••"
-            value={password}
-            onChange={setPassword}
-            onBlur={() => setTouched((current) => ({ ...current, password: true }))}
-            error={passwordError}
-            disabled={isSubmitting}
-          />
-          <Link
-            href="/recover"
-            className="self-end text-xs font-medium text-emerald-600 hover:text-emerald-500">
-            Esqueci minha senha
-          </Link>
-        </div>
+        <TextField
+          label="Senha"
+          type="password"
+          autoComplete="current-password"
+          placeholder="••••••••"
+          value={password}
+          onChange={setPassword}
+          onBlur={() => setTouched((current) => ({ ...current, password: true }))}
+          error={passwordError}
+          disabled={isSubmitting}
+        />
 
         <SubmitButton isSubmitting={isSubmitting} pendingLabel="Entrando…" disabled={!canSubmit}>
           Entrar

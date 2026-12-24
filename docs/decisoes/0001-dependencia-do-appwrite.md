@@ -1,7 +1,9 @@
 # 0001 · Dependência do plano gratuito do Appwrite
 
-- **Status:** proposta, aguardando decisão
-- **Data:** 22/12/2026
+- **Status:** substituída pela [0002](./0002-login-com-firebase.md) em 23/12/2026
+- **Proposta:** 22/12/2026
+- **Decisão:** 22/12/2026
+- **Revisão obrigatória:** 30/06/2027 (antes da temporada do ITR 2027)
 
 ## Contexto
 
@@ -22,10 +24,14 @@ regra fala em atividade de _desenvolvimento_: **não há garantia de que o job
 conte**. Na entressafra (meses sem uso), o risco real é o projeto ser pausado
 e, se ninguém perceber, apagado.
 
+Esta decisão é tomada em dezembro, **já dentro da entressafra** (a temporada do
+ITR vai de agosto a setembro). A janela de risco não é futura, é a atual.
+
 Onde o Appwrite é usado: `src/configs/appwrite.ts`,
 `src/contexts/useAuthContext.tsx` (login, cadastro, recuperação, perfil),
 `src/app/api/v1/auth/session/route.ts` (troca do JWT do Appwrite pelo cookie
-do app), `src/components/profile/ProfileHeader.tsx` e o job de keep-alive.
+do app), `src/helpers/appwrite-users.ts` (reconferência do papel, desde a
+0.4.0), `src/components/profile/ProfileHeader.tsx` e o job de keep-alive.
 
 ## Opções
 
@@ -44,16 +50,33 @@ app. Saem: Appwrite, as telas de cadastro e de recuperação de senha (o Google
 cuida disso) e o job de keep-alive. Precisa de um cliente OAuth no Google
 Cloud (gratuito) e de migrar quem hoje entra com senha (avisar a equipe).
 
-## Recomendação
-
-1. **Agora, antes da entressafra:** opção B se o app não pode ficar fora do ar
-   na temporada; senão, opção A com um lembrete semanal fixo.
-2. **Definitivo:** opção C. Remove o serviço extra, o custo e o risco de
-   pausa/exclusão, e simplifica o login para quem já usa Google.
-
 ## Decisão
 
-_A preencher._
+1. **Imediato: opção B.** Assinar o menor plano pago disponível já, enquanto
+   a opção C não estiver em produção. Motivo: estamos na entressafra, e uma
+   exclusão apagaria todos os usuários e labels `admin`. Custo previsto: até
+   ~6 meses × US$ 10–25.
+   - **Se o custo não for aprovado:** opção A, com um **responsável nomeado
+     por escrito nesta ADR** e um lembrete semanal fixo na agenda dele. Sem
+     nome, a opção A não vale como decisão.
+2. **Definitivo: opção C**, em produção até **30/06/2027**, antes da temporada 2027. Depois de 30 dias estável, cancelar o plano pago e apagar o projeto
+   no Appwrite.
+3. **Mitigações já no código (0.4.0):**
+   - Keep-alive diário (`/api/v1/cron/keep-alive`) com `APPWRITE_API_KEY`,
+     que falha (503) se a chamada não contar como atividade.
+   - A autorização (`session-access.ts`) cai para o papel assinado no cookie
+     quando o Appwrite não responde, então sessões já abertas continuam
+     válidas até expirar mesmo com o projeto pausado.
+
+## Consequências
+
+- Na opção C, `src/helpers/appwrite-users.ts` é substituído por uma leitura
+  da aba "Usuários" (ou de uma lista em variável de ambiente), com a mesma
+  interface `fetchUserAccess(userId)`. `session-access.ts`, `proxy.ts` e
+  `requireAdmin()` não mudam.
+- Usuários atuais precisam ser avisados da troca de login com antecedência,
+  e a lista de admins precisa ser exportada do Appwrite **antes** de cancelar
+  o plano.
 
 ## Fontes
 

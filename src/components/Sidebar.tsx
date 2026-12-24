@@ -8,6 +8,7 @@ import {
   MdChevronRight,
   MdClose,
   MdDashboard,
+  MdGroup,
   MdHistory,
   MdKeyboardCommandKey,
   MdPerson,
@@ -73,6 +74,18 @@ export default function Sidebar() {
           href: '/history',
           label: 'Histórico',
           icon: MdHistory,
+          disabled: !isAdmin,
+          disabledReason: 'Disponível apenas para administradores',
+        },
+      ],
+    },
+    {
+      title: 'Administração',
+      items: [
+        {
+          href: '/users',
+          label: 'Usuários',
+          icon: MdGroup,
           disabled: !isAdmin,
           disabledReason: 'Disponível apenas para administradores',
         },

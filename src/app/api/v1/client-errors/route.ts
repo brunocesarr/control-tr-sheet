@@ -46,7 +46,7 @@ export async function POST(request: Request) {
 
   logEvent('error', 'client-error', {
     ...report,
-    // Appwrite user id: enough to follow up, without the name or e-mail.
+    // Firebase uid: enough to follow up, without the name or e-mail.
     user: claims.sub,
     userAgent: (request.headers.get('user-agent') ?? '').slice(0, 200),
   });

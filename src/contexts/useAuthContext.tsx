@@ -1,6 +1,6 @@
 'use client';
 
-import type { Models } from 'appwrite';
+import type { User } from 'firebase/auth';
 import { useRouter } from 'next/navigation';
 import {
   createContext,
@@ -12,18 +12,21 @@ import {
   type ReactNode,
 } from 'react';
 
-import { ID, account } from '@/configs/appwrite';
-import { rethrowTranslated } from '@/helpers/appwrite-errors';
+import { FriendlyAuthError, rethrowTranslated } from '@/helpers/firebase-errors';
 import { readSearchParam } from '@/hooks/useSearchParam';
 
 /**
  * Auth is a two-step handshake:
- *   1. Appwrite authenticates the credentials (browser SDK).
- *   2. We mint an httpOnly session cookie server-side via
- *      POST /api/v1/auth/session, which re-validates with Appwrite.
+ *   1. Firebase checks the e-mail and password (browser SDK).
+ *   2. POST /api/v1/auth/session verifies Firebase's ID token, checks the
+ *      e-mail against the "Usuários" tab and sets our httpOnly cookie.
  *
- * Every method translates Appwrite errors before re-throwing, so consumers can
- * render `error.message` directly.
+ * After that the cookie is the session. Page loads read it through
+ * GET /api/v1/auth/session and never touch Firebase, whose SDK is only
+ * downloaded to sign in, renew the cookie or change the profile.
+ *
+ * Every method translates Firebase errors before re-throwing, so consumers
+ * can render `error.message` directly.
  */
 
 const SESSION_ENDPOINT = '/api/v1/auth/session';
@@ -36,11 +39,25 @@ const REFRESH_INTERVAL_MS = 45 * 60 * 1000;
  */
 const MIN_REMAINING_SESSION_MS = 15 * 60 * 1000;
 
+/** The signed-in person, as the server's session cookie describes them. */
+export interface AppUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
 interface ServerSessionState {
   authenticated: boolean;
   userId?: string;
+  email?: string;
+  name?: string;
   isAdmin?: boolean;
   expiresAt?: string;
+}
+
+interface SignedIn {
+  user: AppUser;
+  isAdmin: boolean;
 }
 
 /** Reads the httpOnly cookie's claims through the server. Never throws. */
@@ -58,33 +75,65 @@ async function readServerSession(): Promise<ServerSessionState> {
   }
 }
 
-/**
- * True when the cookie already matches this Appwrite user and role and will
- * not expire soon, so createJWT() + POST can be skipped on this page load.
- */
-function canReuseServerSession(
-  session: ServerSessionState,
-  user: Models.User<Models.Preferences>
-): boolean {
+function fromServerSession(session: ServerSessionState): SignedIn | null {
+  if (!session.authenticated || !session.userId) return null;
+  return {
+    user: { id: session.userId, name: session.name ?? '', email: session.email ?? '' },
+    isAdmin: session.isAdmin === true,
+  };
+}
+
+function hasTimeLeft(session: ServerSessionState): boolean {
   if (!session.authenticated || !session.expiresAt) return false;
-  if (session.userId !== user.$id) return false;
-  if (session.isAdmin !== (user.labels?.includes('admin') ?? false)) return false;
   return new Date(session.expiresAt).getTime() - Date.now() > MIN_REMAINING_SESSION_MS;
+}
+
+/** The SDK, loaded on first use only. */
+async function loadFirebase() {
+  const [{ firebaseAuth }, sdk] = await Promise.all([
+    import('@/configs/firebase'),
+    import('firebase/auth'),
+  ]);
+  const auth = firebaseAuth();
+  await auth.authStateReady();
+  return { auth, sdk };
+}
+
+/**
+ * Exchanges the Firebase user's ID token for our cookie. `forceRefresh` gets a
+ * token that reflects a profile change made a moment ago (the name).
+ */
+async function exchangeToken(firebaseUser: User, forceRefresh = false): Promise<SignedIn> {
+  const idToken = await firebaseUser.getIdToken(forceRefresh);
+  const response = await fetch(SESSION_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+    credentials: 'same-origin',
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    isAdmin?: boolean;
+    user?: AppUser;
+  };
+  if (!response.ok || !payload.user) {
+    // 403 (no access) and 503 (sheet unreadable) carry a message written for
+    // the user; anything else is an internal failure.
+    const readable = (response.status === 403 || response.status === 503) && payload.message;
+    throw new FriendlyAuthError(readable || 'Não foi possível iniciar a sessão.');
+  }
+  return { user: payload.user, isAdmin: payload.isAdmin === true };
 }
 
 export interface AuthContextValue {
   isLoading: boolean;
-  loggedInUser: Models.User<Models.Preferences> | null;
+  loggedInUser: AppUser | null;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   updateName: (name: string) => Promise<void>;
-  updateEmail: (email: string, password: string) => Promise<void>;
   updatePassword: (newPassword: string, oldPassword: string) => Promise<void>;
-  requestPasswordRecovery: (email: string) => Promise<void>;
-  confirmPasswordRecovery: (userId: string, secret: string, password: string) => Promise<void>;
-  deactivateAccount: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
 
@@ -94,61 +143,63 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   const [isLoading, setIsLoading] = useState(true);
-  const [loggedInUser, setLoggedInUser] = useState<Models.User<Models.Preferences> | null>(null);
+  const [signedIn, setSignedIn] = useState<SignedIn | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const isAdmin = useMemo(() => loggedInUser?.labels?.includes('admin') ?? false, [loggedInUser]);
-
-  /** Exchange a fresh Appwrite JWT for our httpOnly session cookie. */
-  const syncServerSession = useCallback(async () => {
-    const { jwt } = await account.createJWT();
-    const response = await fetch(SESSION_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jwt }),
-      credentials: 'same-origin',
-    });
-
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.message ?? 'Não foi possível iniciar a sessão.');
-    }
-  }, []);
+  const loggedInUser = signedIn?.user ?? null;
+  const isAdmin = signedIn?.isAdmin ?? false;
 
   const clearServerSession = useCallback(async () => {
     await fetch(SESSION_ENDPOINT, { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
   }, []);
 
+  /** Ends both halves: Firebase's persisted user and our cookie. */
+  const signOutEverywhere = useCallback(async () => {
+    await loadFirebase()
+      .then(({ auth, sdk }) => sdk.signOut(auth))
+      .catch(() => {});
+    await clearServerSession();
+    setSignedIn(null);
+  }, [clearServerSession]);
+
+  /** Renews the cookie from Firebase's persisted user. */
   const refreshSession = useCallback(async () => {
     try {
-      const user = await account.get();
-      await syncServerSession();
-      setLoggedInUser(user);
+      const { auth } = await loadFirebase();
+      if (!auth.currentUser) throw new Error('No Firebase user.');
+      setSignedIn(await exchangeToken(auth.currentUser));
     } catch {
-      setLoggedInUser(null);
-      await clearServerSession();
+      await signOutEverywhere();
     }
-  }, [syncServerSession, clearServerSession]);
+  }, [signOutEverywhere]);
 
   /**
-   * Bootstrap on mount.
-   *
-   * Previously this always ran account.get() → createJWT() → POST session,
-   * three sequential round trips on every page load. The cookie check runs in
-   * parallel with account.get(), and the JWT exchange only happens when the
-   * cookie is missing, belongs to someone else, has a stale role, or is close
-   * to expiring.
+   * Bootstrap on mount. A cookie with time left is used as is, with no
+   * Firebase call. Otherwise the cookie is renewed from Firebase's persisted
+   * user, if there is one.
    */
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
-        const [user, serverSession] = await Promise.all([account.get(), readServerSession()]);
-        if (!canReuseServerSession(serverSession, user)) await syncServerSession();
-        if (!cancelled) setLoggedInUser(user);
+        const session = await readServerSession();
+        if (hasTimeLeft(session)) {
+          if (!cancelled) setSignedIn(fromServerSession(session));
+          return;
+        }
+
+        const { auth } = await loadFirebase();
+        if (auth.currentUser) {
+          const renewed = await exchangeToken(auth.currentUser);
+          if (!cancelled) setSignedIn(renewed);
+        } else if (!cancelled) {
+          // No Firebase user to renew with: keep a still-valid cookie until it
+          // expires, as before.
+          setSignedIn(fromServerSession(session));
+        }
       } catch {
-        if (!cancelled) setLoggedInUser(null);
+        if (!cancelled) setSignedIn(null);
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -157,7 +208,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [syncServerSession]);
+  }, []);
 
   /** Keep the cookie alive while the tab is open. */
   useEffect(() => {
@@ -177,134 +228,93 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [loggedInUser, refreshSession]);
 
   /** Only same-origin absolute paths are honoured — blocks open redirects. */
-  const resolveRedirect = useCallback((user: Models.User<Models.Preferences>) => {
+  const resolveRedirect = useCallback((admin: boolean): string => {
     // Read at call time instead of via useSearchParams(), which would force
     // every page under this provider to bail out of prerendering.
     const requested = readSearchParam('redirectTo');
-    const isSafe = requested?.startsWith('/') && !requested.startsWith('//');
-    if (isSafe) return requested;
-    return user.labels?.includes('admin') ? '/home' : '/profile';
+    if (requested?.startsWith('/') && !requested.startsWith('//')) return requested;
+    return admin ? '/home' : '/profile';
   }, []);
 
   const login = useCallback(
     async (email: string, password: string) => {
       try {
-        // A stale session would make createEmailPasswordSession throw 409.
-        await account.deleteSession('current').catch(() => {});
-        await account.createEmailPasswordSession(email, password);
-        await syncServerSession();
-
-        const user = await account.get();
-        setLoggedInUser(user);
-        const redirectTo = resolveRedirect(user);
-        if (redirectTo) {
-          router.replace(redirectTo);
+        const { auth, sdk } = await loadFirebase();
+        const credential = await sdk.signInWithEmailAndPassword(auth, email, password);
+        let next: SignedIn;
+        try {
+          next = await exchangeToken(credential.user);
+        } catch (error) {
+          // Valid password, but no access (or no answer): do not leave a
+          // Firebase user behind that would retry on every page load.
+          await sdk.signOut(auth).catch(() => {});
+          throw error;
         }
+
+        setSignedIn(next);
+        router.replace(resolveRedirect(next.isAdmin));
       } catch (error) {
         rethrowTranslated(error, 'Não foi possível entrar. Tente novamente.');
       }
     },
-    [router, resolveRedirect, syncServerSession]
-  );
-
-  const register = useCallback(
-    async (name: string, email: string, password: string) => {
-      try {
-        await account.create(ID.unique(), email, password, name);
-      } catch (error) {
-        rethrowTranslated(error, 'Não foi possível criar a conta.');
-      }
-      await login(email, password);
-    },
-    [login]
+    [router, resolveRedirect]
   );
 
   const logout = useCallback(async () => {
     setIsLoading(true);
     try {
-      await account.deleteSessions().catch(() => {});
-      await clearServerSession();
-      setLoggedInUser(null);
+      await signOutEverywhere();
       router.replace('/login');
     } finally {
       setIsLoading(false);
     }
-  }, [router, clearServerSession]);
+  }, [router, signOutEverywhere]);
+
+  /** The Firebase user, required to change the profile. */
+  const requireFirebaseUser = useCallback(async () => {
+    const firebase = await loadFirebase();
+    if (!firebase.auth.currentUser) {
+      throw new FriendlyAuthError('Por segurança, saia e entre novamente antes desta alteração.');
+    }
+    return { ...firebase, user: firebase.auth.currentUser };
+  }, []);
 
   const updateName = useCallback(
     async (name: string) => {
       try {
-        const user = await account.updateName(name);
-        setLoggedInUser(user);
-        await syncServerSession(); // name is embedded in the token
+        const { sdk, user } = await requireFirebaseUser();
+        await sdk.updateProfile(user, { displayName: name });
+        // The name is embedded in our cookie: re-issue it from a fresh token.
+        setSignedIn(await exchangeToken(user, true));
       } catch (error) {
         rethrowTranslated(error, 'Não foi possível alterar o nome.');
       }
     },
-    [syncServerSession]
-  );
-
-  const updateEmail = useCallback(
-    async (email: string, password: string) => {
-      try {
-        const user = await account.updateEmail(email, password);
-        setLoggedInUser(user);
-        await syncServerSession();
-      } catch (error) {
-        rethrowTranslated(error, 'Não foi possível alterar o e-mail.');
-      }
-    },
-    [syncServerSession]
+    [requireFirebaseUser]
   );
 
   const updatePassword = useCallback(
     async (newPassword: string, oldPassword: string) => {
       try {
-        await account.updatePassword(newPassword, oldPassword);
-        await syncServerSession();
+        const { sdk, user } = await requireFirebaseUser();
+        if (!user.email) throw new FriendlyAuthError('Esta conta não tem e-mail.');
+        const credential = sdk.EmailAuthProvider.credential(user.email, oldPassword);
+        await sdk.reauthenticateWithCredential(user, credential).catch((error: unknown) => {
+          // Here "invalid credential" can only mean the current password.
+          const code = (error as { code?: unknown }).code;
+          if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+            throw new FriendlyAuthError('A senha atual informada está incorreta.');
+          }
+          throw error;
+        });
+        await sdk.updatePassword(user, newPassword);
+        setSignedIn(await exchangeToken(user, true));
       } catch (error) {
         rethrowTranslated(error, 'Não foi possível alterar a senha.');
       }
     },
-    [syncServerSession]
+    [requireFirebaseUser]
   );
-
-  /** Sends the reset link. Appwrite appends ?userId=…&secret=… to the URL. */
-  const requestPasswordRecovery = useCallback(async (email: string) => {
-    try {
-      const redirectUrl = `${window.location.origin}/recover/confirm`;
-      await account.createRecovery(email, redirectUrl);
-    } catch (error) {
-      rethrowTranslated(error, 'Não foi possível enviar o e-mail de recuperação.');
-    }
-  }, []);
-
-  const confirmPasswordRecovery = useCallback(
-    async (userId: string, secret: string, password: string) => {
-      try {
-        await account.updateRecovery(userId, secret, password);
-      } catch (error) {
-        rethrowTranslated(error, 'Não foi possível redefinir a senha.');
-      }
-    },
-    []
-  );
-
-  /**
-   * Self-service deactivation. The client SDK cannot hard-delete an account
-   * (that needs a server API key), but updateStatus() blocks it, which revokes
-   * access immediately and is reversible by an admin.
-   */
-  const deactivateAccount = useCallback(async () => {
-    try {
-      await account.updateStatus();
-      await clearServerSession();
-      setLoggedInUser(null);
-      router.replace('/login');
-    } catch (error) {
-      rethrowTranslated(error, 'Não foi possível desativar a conta.');
-    }
-  }, [router, clearServerSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -312,31 +322,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       loggedInUser,
       isAdmin,
       login,
-      register,
       logout,
       updateName,
-      updateEmail,
       updatePassword,
-      requestPasswordRecovery,
-      confirmPasswordRecovery,
-      deactivateAccount,
       refreshSession,
     }),
-    [
-      isLoading,
-      loggedInUser,
-      isAdmin,
-      login,
-      register,
-      logout,
-      updateName,
-      updateEmail,
-      updatePassword,
-      requestPasswordRecovery,
-      confirmPasswordRecovery,
-      deactivateAccount,
-      refreshSession,
-    ]
+    [isLoading, loggedInUser, isAdmin, login, logout, updateName, updatePassword, refreshSession]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

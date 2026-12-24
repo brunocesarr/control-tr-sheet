@@ -1,53 +1,30 @@
-import { probeAppwrite } from '@/helpers/appwrite-health';
-
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/v1/health — public liveness probe.
+ * GET /api/v1/health — public liveness probe for uptime monitors.
  *
- * Deliberately unauthenticated and excluded from the proxy.ts matcher: it must
- * answer even when Appwrite is paused or the auth layer is broken, since
- * reporting that outage is the whole point.
+ * Deliberately unauthenticated and skipped by proxy.ts: it must answer even
+ * when the auth layer is broken. Leaks nothing beyond a liveness boolean.
  *
- * Leaks nothing beyond liveness booleans and latency.
- *
- * NOTE: a 401 from Appwrite is reported as UP, not degraded. Appwrite's Health
- * API requires an API key, so 401 is the expected answer without one — and it
- * still proves the service responded. An earlier revision treated 401 as a
- * failure, which produced a false "degraded" reading.
+ * It used to probe Appwrite and double as its keep-alive. Login now goes
+ * through Firebase Auth, which does not pause idle projects, so there is
+ * nothing to keep awake.
  */
-export async function GET() {
-  const appwrite = await probeAppwrite();
+const NO_CACHE = { 'Cache-Control': 'no-store, max-age=0, must-revalidate' };
 
-  // 503 only for a genuine outage, so uptime monitors do not alert on a 401.
-  const httpStatus = appwrite.outcome === 'up' ? 200 : 503;
-
+export function GET() {
   return Response.json(
     {
-      status: appwrite.outcome === 'up' ? 'healthy' : 'degraded',
+      status: 'healthy',
       timestamp: new Date().toISOString(),
-      services: {
-        app: { ok: true },
-        appwrite,
-      },
+      services: { app: { ok: true } },
     },
-    {
-      status: httpStatus,
-      headers: {
-        // Must never be cached, or the probe stops reaching Appwrite and
-        // silently defeats its own purpose.
-        'Cache-Control': 'no-store, max-age=0, must-revalidate',
-      },
-    }
+    { headers: NO_CACHE }
   );
 }
 
 /** Body-less variant for uptime monitors. */
-export async function HEAD() {
-  const appwrite = await probeAppwrite();
-  return new Response(null, {
-    status: appwrite.outcome === 'up' ? 200 : 503,
-    headers: { 'Cache-Control': 'no-store, max-age=0, must-revalidate' },
-  });
+export function HEAD() {
+  return new Response(null, { status: 200, headers: NO_CACHE });
 }

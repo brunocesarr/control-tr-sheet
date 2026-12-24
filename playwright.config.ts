@@ -4,7 +4,7 @@ import { E2E_BASE_URL, E2E_PORT, E2E_SERVER_ENV } from './e2e/env';
 
 /**
  * End-to-end tests: the real production build in a real browser, with the
- * spreadsheet and Appwrite replaced by in-browser fakes (e2e/fixtures.ts).
+ * spreadsheet and Firebase Auth replaced by in-browser fakes (e2e/fixtures.ts).
  *
  *   pnpm test:e2e          builds into .next-e2e, starts it on :3200, runs
  *   pnpm test:e2e --ui     same, with Playwright's UI

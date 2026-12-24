@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
-import { verifySessionToken } from '@/helpers/jwt';
+import { sessionCookieOptions, verifySessionToken } from '@/helpers/jwt';
+import { reconcileSession } from '@/helpers/session-access';
 
 /**
  * Next.js 16 renamed `middleware.ts` → `proxy.ts` to signal that this is a
@@ -13,18 +14,18 @@ import { verifySessionToken } from '@/helpers/jwt';
  *   • Node runtime means `jose` uses native crypto — no WebCrypto-only
  *     constraint and no Edge polyfills.
  *
- * Keep this thin: signature verification and redirects only. Route handlers
- * still call requireAdmin() independently (defence in depth).
+ * Keep this thin: signature verification, a fresh role check and redirects.
+ * Route handlers still call requireAdmin() independently (defence in depth).
  */
 
 /** Require a valid session. */
-const AUTHENTICATED_ROUTES = ['/home', '/history', '/profile'] as const;
+const AUTHENTICATED_ROUTES = ['/home', '/history', '/users', '/profile'] as const;
 
-/** Require a valid session AND the `admin` label. */
-const ADMIN_ONLY_ROUTES = ['/home', '/history'] as const;
+/** Require a valid session AND the admin role. */
+const ADMIN_ONLY_ROUTES = ['/home', '/history', '/users'] as const;
 
 /** Redirect away if already signed in. */
-const GUEST_ONLY_ROUTES = ['/login', '/register', '/recover'] as const;
+const GUEST_ONLY_ROUTES = ['/login'] as const;
 
 /**
  * API routes that must bypass session verification entirely.
@@ -32,27 +33,39 @@ const GUEST_ONLY_ROUTES = ['/login', '/register', '/recover'] as const;
  *   • /api/v1/auth/session — this is HOW a session is obtained. Gating it
  *     behind a session would be circular.
  *
- *   • /api/v1/health — must answer even when Appwrite or the auth layer is
- *     degraded, otherwise the probe cannot report the outage it exists to
- *     detect. Returns only liveness booleans, no data.
- *
- *   • /api/v1/cron/* — authenticated by CRON_SECRET via the Authorization
- *     header, not by a user session. A scheduler has no cookie, and the
- *     Appwrite keep-alive specifically has to work when the project is
- *     paused — i.e. exactly when no session can be created.
+ *   • /api/v1/health — must answer even when the auth layer is degraded,
+ *     otherwise the probe cannot report the outage it exists to detect.
+ *     Returns only liveness booleans, no data.
  *
  * These are checked BEFORE token verification: it is wasted crypto on traffic
  * that will never use a session, and health polling is the most frequent
  * request this app serves.
  */
-const PUBLIC_API_ROUTES = ['/api/v1/auth/session', '/api/v1/health', '/api/v1/cron'] as const;
+const PUBLIC_API_ROUTES = ['/api/v1/auth/session', '/api/v1/health'] as const;
 
 /** Exact match, or a path segment beneath the route (never a bare prefix). */
 const matches = (pathname: string, routes: readonly string[]) =>
   routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
 
-export async function proxy(request: NextRequest) {
+/**
+ * Sends the user to /login, remembering where they were going. A token that
+ * was present means the session ended mid-use (expired, forged or revoked),
+ * which the login page surfaces as a banner; the stale cookie is cleared so
+ * the redirect cannot loop.
+ */
+function redirectToLogin(request: NextRequest, token: string | undefined): NextResponse {
   const { pathname, search } = request.nextUrl;
+  const loginUrl = new URL('/login', request.url);
+  loginUrl.searchParams.set('redirectTo', `${pathname}${search}`);
+  if (token) loginUrl.searchParams.set('reason', 'expired');
+
+  const response = NextResponse.redirect(loginUrl);
+  if (token) response.cookies.delete(SESSION_COOKIE_NAME);
+  return response;
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
 
   // ── 1. Public API routes — short-circuit before any token work ──────────
   if (matches(pathname, PUBLIC_API_ROUTES)) {
@@ -79,41 +92,44 @@ export async function proxy(request: NextRequest) {
     if (!claims) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
-    // Authorisation (the admin check) stays in the route handlers via
-    // requireAdmin(), so a proxy misconfiguration alone cannot expose data.
+    // Authorisation (the admin check, with a fresh role from the sheet) stays
+    // in the route handlers via requireAdmin(), so a proxy misconfiguration
+    // alone cannot expose data.
     return NextResponse.next();
   }
 
   // ── 5. Guest-only pages ─────────────────────────────────────────────────
-  // /recover/confirm is excluded: completing a password reset must work even
-  // with a live session, e.g. when a user resets from a second device.
-  const isRecoveryConfirm = pathname.startsWith('/recover/confirm');
-
-  if (claims && matches(pathname, GUEST_ONLY_ROUTES) && !isRecoveryConfirm) {
+  // Using the signed role here is fine: if it is stale, /home reconciles below.
+  if (claims && matches(pathname, GUEST_ONLY_ROUTES)) {
     return NextResponse.redirect(new URL(claims.isAdmin ? '/home' : '/profile', request.url));
   }
 
   // ── 6. Authenticated pages ──────────────────────────────────────────────
   if (matches(pathname, AUTHENTICATED_ROUTES)) {
-    if (!claims) {
-      const loginUrl = new URL('/login', request.url);
-      loginUrl.searchParams.set('redirectTo', `${pathname}${search}`);
-      // A token that was present but failed verification means the session
-      // expired mid-use, which the login page surfaces as a banner. Its absence
-      // means the user simply was not signed in.
-      if (token) loginUrl.searchParams.set('reason', 'expired');
+    if (!claims) return redirectToLogin(request, token);
 
-      const response = NextResponse.redirect(loginUrl);
-      // Clear the stale or forged cookie so the redirect cannot loop.
-      if (token) response.cookies.delete(SESSION_COOKIE_NAME);
-      return response;
-    }
+    // The signed role can be up to a session old. Reconcile it with the
+    // "Usuários" tab (cached ~60 s, falls back to the claims if the sheet
+    // cannot be read), so changing a role or blocking a user takes effect in
+    // about a minute instead of at the next renewal.
+    const session = await reconcileSession(claims);
+    if (session.state === 'revoked') return redirectToLogin(request, token);
 
     // Admin gating happens here rather than in a useEffect on the page, which
     // is what removed the flash of dashboard content non-admins used to see.
-    if (matches(pathname, ADMIN_ONLY_ROUTES) && !claims.isAdmin) {
-      return NextResponse.redirect(new URL('/profile', request.url));
+    const response =
+      matches(pathname, ADMIN_ONLY_ROUTES) && !session.claims.isAdmin
+        ? NextResponse.redirect(new URL('/profile', request.url))
+        : NextResponse.next();
+
+    if (session.state === 'updated') {
+      response.cookies.set(
+        SESSION_COOKIE_NAME,
+        session.token,
+        sessionCookieOptions(session.expiresAt)
+      );
     }
+    return response;
   }
 
   return NextResponse.next();
@@ -132,10 +148,9 @@ export const config = {
   matcher: [
     '/',
     '/login',
-    '/register',
-    '/recover/:path*',
     '/home/:path*',
     '/history/:path*',
+    '/users/:path*',
     '/profile/:path*',
     '/api/v1/:path*',
   ],

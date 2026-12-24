@@ -20,6 +20,7 @@ import {
   type StatusWriteFormat,
 } from '@/helpers/sheet-status';
 import { withRetry } from '@/helpers/utils';
+import { withWriteLock } from '@/helpers/write-lock';
 import type { RawSheetRow } from '@/interfaces/tr-sheet';
 import { getSpreadSheetAccountAuth } from '@/repositories/base/apiGoogleSheet';
 
@@ -55,6 +56,10 @@ interface LoadedSheet {
  * (loadSheetWithHeaders), so inserting or moving a column in the sheet can
  * never make a write land in the wrong column, which is the failure this file
  * guards against everywhere else.
+ *
+ * The cache is per instance, and that is fine: it holds no data that a write
+ * decision depends on. Cells are always re-fetched with loadCells() before
+ * they are checked or written.
  */
 const WORKSHEET_CACHE_TTL_MS = 5 * 60_000;
 let documentCache: { value: Promise<GoogleSpreadsheet>; expiresAt: number } | null = null;
@@ -108,14 +113,27 @@ async function withWorksheetRecovery<T>(operation: () => Promise<T>): Promise<T>
 }
 
 /**
- * Writes run one at a time per instance. The cached worksheet keeps a single
- * cell cache, and saveUpdatedCells() saves every dirty cell in it, so two
- * interleaved writes could otherwise save, or fail on, each other's cells.
+ * Writes are serialised at two levels, because they solve different problems:
+ *
+ *   1. writeQueue (in memory, per instance). The cached worksheet keeps a
+ *      single cell cache, and saveUpdatedCells() saves every dirty cell in it,
+ *      so two interleaved writes in the SAME instance could otherwise save, or
+ *      fail on, each other's cells.
+ *
+ *   2. withWriteLock (Redis, across instances). Vercel runs several instances
+ *      at once; the queue above cannot see the others. The lock makes the
+ *      whole read → assertRowIdentity → write sequence exclusive among every
+ *      writer of this app, so a check can never be invalidated by another
+ *      instance between the read and the save.
+ *
+ * The local queue runs first so an instance never holds the distributed lock
+ * while its own writes wait behind each other.
  */
 let writeQueue: Promise<unknown> = Promise.resolve();
 
 function serialiseWrite<T>(task: () => Promise<T>): Promise<T> {
-  const run = writeQueue.then(task, task);
+  const locked = () => withWriteLock(`sheet:${serverEnv.googleSheetId}`, task);
+  const run = writeQueue.then(locked, locked);
   writeQueue = run.catch(() => undefined);
   return run;
 }

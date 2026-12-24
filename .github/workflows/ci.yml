@@ -109,7 +109,7 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       # Builds and serves the app itself (playwright.config.ts). The spreadsheet
-      # and Appwrite are faked in the browser; no secrets are needed.
+      # and Firebase Auth are faked in the browser; no secrets are needed.
       - name: Run end-to-end tests
         run: pnpm test:e2e
 

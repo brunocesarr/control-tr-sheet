@@ -1,6 +1,6 @@
 {
   "name": "control-tr-sheet",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "packageManager": "pnpm@10.34.5+sha512.a4ee05f2f73658255bd6a89859c065a45c28a57daefae2c893a168ee2b73168c37b91e83e57ea67654ad03f03031746430e8bce38e362e042605fb8abc80192e",
   "engines": {
@@ -23,9 +23,8 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.2",
-    "appwrite": "^16.1.0",
     "axios": "^1.12.2",
-    "crypto-js": "^4.2.0",
+    "firebase": "^13.5.1",
     "google-auth-library": "^9.15.1",
     "google-spreadsheet": "^4.1.5",
     "jose": "^5.10.0",
@@ -44,7 +43,6 @@
     "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.1.14",
     "@tanstack/eslint-plugin-query": "^5.91.0",
-    "@types/crypto-js": "^4.2.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
