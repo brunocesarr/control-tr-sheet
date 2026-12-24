@@ -1,11 +1,12 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useId, useMemo, useState } from 'react';
 import {
   MdClose,
   MdDownload,
   MdErrorOutline,
+  MdExpandMore,
   MdHistory,
   MdRefresh,
   MdSearch,
@@ -18,10 +19,10 @@ import { historyToCsv, downloadCsv } from '@/helpers/csv';
 import { todayIso } from '@/helpers/delivery-pace';
 import { useNow } from '@/hooks/useNow';
 import type { HistoryAction, HistoryEntry } from '@/interfaces/history';
-import { readHistory } from '@/repositories/sheet.repository';
+import { readHistoryPage } from '@/repositories/history.client';
 
-/** The most entries one period loads; the page says so when it is reached. */
-const LIMIT = 1000;
+/** Entries per page; "Carregar mais" fetches the next page of the period. */
+const PAGE_SIZE = 1000;
 
 const PERIODS = [
   { value: '7', label: 'Últimos 7 dias' },
@@ -95,8 +96,9 @@ const SELECT =
  * than a table: each entry is a sentence ("Bruna marcou ANA como entregue"),
  * which reads the same on a phone and a desktop.
  *
- * The period is applied by the server (it bounds what is loaded); action,
- * person and text filter what was loaded, instantly.
+ * The period is applied by the server and loaded a page at a time
+ * ("Carregar mais", cursor in X-Next-Cursor); action, person and text filter
+ * what was loaded, instantly.
  */
 export default function HistoryList() {
   const now = useNow();
@@ -111,25 +113,42 @@ export default function HistoryList() {
   const today = todayIso();
   const range = periodRange(period, custom, today);
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['history', 'page', range.from ?? '', range.to ?? ''],
-    queryFn: () => readHistory({ limit: LIMIT, from: range.from, to: range.to }),
+  const {
+    data,
+    isLoading,
+    error,
+    refetch,
+    isFetching,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['history', 'feed', range.from ?? '', range.to ?? ''],
+    queryFn: ({ pageParam }) =>
+      readHistoryPage({ limit: PAGE_SIZE, from: range.from, to: range.to, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
-  /** People who appear in the loaded period, by e-mail (names can repeat). */
+  const entries = useMemo<HistoryEntry[]>(
+    () => data?.pages.flatMap((page) => page.entries) ?? [],
+    [data]
+  );
+
+  /** People who appear in what was loaded, by e-mail (names can repeat). */
   const people = useMemo(() => {
     const byEmail = new Map<string, string>();
-    for (const entry of data ?? []) {
+    for (const entry of entries) {
       const key = entry.email || entry.user;
       if (!byEmail.has(key)) byEmail.set(key, entry.user);
     }
     return [...byEmail].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
-  }, [data]);
+  }, [entries]);
 
   const filtered = useMemo(() => {
     const needle = normalise(deferredQuery.trim());
     const digits = deferredQuery.replace(/\D/g, '');
-    return (data ?? []).filter((entry) => {
+    return entries.filter((entry) => {
       if (action !== 'all' && entry.action !== action) return false;
       if (person !== 'all' && (entry.email || entry.user) !== person) return false;
       if (!needle) return true;
@@ -138,13 +157,13 @@ export default function HistoryList() {
         (digits.length >= 3 && entry.cpf.replace(/\D/g, '').includes(digits))
       );
     });
-  }, [data, deferredQuery, action, person]);
+  }, [entries, deferredQuery, action, person]);
 
   /** Per-action counts of what the person and text filters leave. */
   const counts = useMemo(() => {
     const result = new Map<HistoryAction, number>();
     const needle = normalise(deferredQuery.trim());
-    for (const entry of data ?? []) {
+    for (const entry of entries) {
       if (person !== 'all' && (entry.email || entry.user) !== person) continue;
       if (needle && !normalise(`${entry.name} ${entry.user} ${entry.cib}`).includes(needle)) {
         continue;
@@ -152,7 +171,7 @@ export default function HistoryList() {
       result.set(entry.action, (result.get(entry.action) ?? 0) + 1);
     }
     return result;
-  }, [data, person, deferredQuery]);
+  }, [entries, person, deferredQuery]);
 
   const groups = useMemo(() => {
     const byDay = new Map<string, HistoryEntry[]>();
@@ -305,15 +324,15 @@ export default function HistoryList() {
         </div>
       </div>
 
-      {!isLoading && !error && (data ?? []).length > 0 && (
+      {!isLoading && !error && entries.length > 0 && (
         <div aria-live="polite" className="flex flex-col gap-2">
           <p className="px-1 text-sm text-slate-600">
             <strong className="font-semibold text-slate-900 tabular-nums">
               {filtered.length.toLocaleString('pt-BR')}
             </strong>{' '}
             {filtered.length === 1 ? 'alteração' : 'alterações'}
-            {filtered.length !== (data ?? []).length &&
-              ` de ${(data ?? []).length.toLocaleString('pt-BR')} no período`}
+            {filtered.length !== entries.length &&
+              ` de ${entries.length.toLocaleString('pt-BR')} no período`}
           </p>
           <ul aria-label="Alterações por ação" className="flex flex-wrap gap-1.5">
             {ACTIONS.filter((value) => counts.get(value)).map((value) => {
@@ -340,10 +359,10 @@ export default function HistoryList() {
               );
             })}
           </ul>
-          {(data ?? []).length >= LIMIT && (
+          {hasNextPage && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Mostrando as {LIMIT.toLocaleString('pt-BR')} alterações mais recentes do período.
-              Escolha um período menor para ver as anteriores.
+              Há alterações mais antigas neste período. Os filtros valem só para o que já foi
+              carregado: use “Carregar mais” no fim da lista para incluí-las.
             </p>
           )}
         </div>
@@ -383,15 +402,15 @@ export default function HistoryList() {
           )}
         </div>
       ) : (
-        groups.map((entries) => (
+        groups.map((dayEntries) => (
           <section
-            key={entries[0]?.at.slice(0, 10)}
-            aria-label={dayLabel(entries[0]?.at ?? '', now)}>
+            key={dayEntries[0]?.at.slice(0, 10)}
+            aria-label={dayLabel(dayEntries[0]?.at ?? '', now)}>
             <h2 className="mb-2 px-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              {dayLabel(entries[0]?.at ?? '', now)}
+              {dayLabel(dayEntries[0]?.at ?? '', now)}
             </h2>
             <ol className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-card">
-              {entries.map((entry, index) => (
+              {dayEntries.map((entry, index) => (
                 <HistoryEntryItem
                   key={`${entry.at}-${entry.rowKey}-${index}`}
                   entry={entry}
@@ -401,6 +420,19 @@ export default function HistoryList() {
             </ol>
           </section>
         ))
+      )}
+
+      {!error && !isLoading && hasNextPage && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => void fetchNextPage()}
+            disabled={isFetchingNextPage}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-surface px-4 text-sm font-medium text-slate-700 shadow-card focus-ring transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-60">
+            <MdExpandMore aria-hidden className="text-lg" />
+            {isFetchingNextPage ? 'Carregando…' : 'Carregar mais'}
+          </button>
+        </div>
       )}
     </>
   );

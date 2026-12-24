@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
+import { headers } from 'next/headers';
 import { ToastContainer } from 'react-toastify';
 
 import ErrorReporter from '@/components/ErrorReporter';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import AuthProvider from '@/contexts/useAuthContext';
+import { NONCE_HEADER } from '@/helpers/csp';
 import { THEME_COLORS, THEME_SCRIPT } from '@/helpers/theme';
 
 import './globals.css';
@@ -42,17 +44,30 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+/**
+ * Reading the nonce (set per request by proxy.ts, see helpers/csp.ts) makes
+ * every page render per request: a prerendered page could not carry a fresh
+ * nonce. The pages are thin client shells, so the cost is small.
+ */
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
+
   return (
     <Html lang="pt-br" suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
         {/* Sets the theme class before first paint (no white flash in dark
-            mode). Static string, nothing user-controlled: see helpers/theme. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+            mode). Static string, nothing user-controlled: see helpers/theme.
+            Browsers hide the nonce from the DOM after load, hence the
+            hydration warning suppression. */}
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
+        />
       </head>
       <Body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         {/* No Suspense here on purpose: AuthProvider no longer reads
-            useSearchParams, so pages prerender with their real content
+            useSearchParams, so pages render with their real content
             instead of a full-screen spinner. */}
         <AuthProvider>{children}</AuthProvider>
         <ServiceWorkerRegister />

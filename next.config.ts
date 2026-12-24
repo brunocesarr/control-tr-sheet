@@ -19,30 +19,21 @@ import type { NextConfig } from 'next';
 const isDev = process.env.NODE_ENV !== 'production';
 
 /**
- * Content-Security-Policy for every page.
+ * Pages get their Content-Security-Policy from src/proxy.ts, with a fresh
+ * nonce per request (src/helpers/csp.ts): no 'unsafe-inline' for scripts.
+ * It cannot be set here, where headers are static.
  *
- * - script-src needs 'unsafe-inline': pages are prerendered (no per-request
- *   nonce) and Next inlines its bootstrap, plus the pre-paint theme script.
- *   Everything else is still locked down: no third-party scripts, no
- *   plugins, no framing, no <base> or form hijacking.
- * - connect-src: our own API plus the two Google endpoints the Firebase Auth
- *   SDK calls from the browser (sign-in and token refresh).
- * - Dev adds 'unsafe-eval' and websockets for Fast Refresh.
+ * The two public documents the proxy does not see get static policies below:
+ * the service worker, and the offline page (inline <style>, no script).
  */
-const CONTENT_SECURITY_POLICY = [
+const OFFLINE_PAGE_POLICY = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+  "script-src 'none'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  `connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com${
-    isDev ? ' ws: wss:' : ''
-  }`,
-  "worker-src 'self' blob:",
-  "manifest-src 'self'",
+  "img-src 'self' data:",
   "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
   "frame-ancestors 'none'",
 ].join('; ');
 
@@ -70,7 +61,6 @@ const nextConfig: NextConfig = {
       {
         source: '/:path*',
         headers: [
-          { key: 'Content-Security-Policy', value: CONTENT_SECURITY_POLICY },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -94,6 +84,10 @@ const nextConfig: NextConfig = {
           { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
           { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
         ],
+      },
+      {
+        source: '/offline.html',
+        headers: [{ key: 'Content-Security-Policy', value: OFFLINE_PAGE_POLICY }],
       },
       {
         // Belt and braces: sheet data must never sit in a shared proxy cache.

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/configs/local-storage-keys';
+import { buildContentSecurityPolicy, createNonce, NONCE_HEADER } from '@/helpers/csp';
 import { sessionCookieOptions, verifySessionToken } from '@/helpers/jwt';
 import { consumeRateLimit, type RateLimitResult, type RateLimitRule } from '@/helpers/rate-limit';
 import { isCrossSiteWrite } from '@/helpers/request-origin';
@@ -40,6 +41,8 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Seconds; the users-tab failure cache in user-access.ts lasts 15 s. */
 const ACCESS_RETRY_AFTER_SECONDS = '15';
+
+const IS_DEV = process.env.NODE_ENV !== 'production';
 
 /**
  * Abuse limits. Sized well above a person working fast (bulk actions are a
@@ -90,6 +93,24 @@ function tooManyRequests(result: RateLimitResult): NextResponse {
   );
 }
 
+/**
+ * Lets a page render with a fresh nonce (helpers/csp.ts). The policy goes on
+ * the request, where Next reads the nonce to stamp its scripts, and on the
+ * response, where the browser enforces it. A client-sent x-nonce is replaced.
+ */
+function pageResponse(request: NextRequest): NextResponse {
+  const nonce = createNonce();
+  const policy = buildContentSecurityPolicy(nonce, { isDev: IS_DEV });
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(NONCE_HEADER, nonce);
+  requestHeaders.set('Content-Security-Policy', policy);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
+}
+
 function redirectToLogin(request: NextRequest, token: string | undefined): NextResponse {
   const { pathname, search } = request.nextUrl;
   const loginUrl = new URL('/login', request.url);
@@ -103,7 +124,8 @@ function redirectToLogin(request: NextRequest, token: string | undefined): NextR
 
 /**
  * State-changing API calls are rate limited per user, then re-check access
- * against the sheet BEFORE reaching the route handler, failing closed:
+ * (the "Usuários" tab and the revocation list) BEFORE reaching the route
+ * handler, failing closed:
  *
  *   revoked    → 401 and the cookie is cleared (the client's session-expired
  *                listener sends the user to /login).
@@ -144,8 +166,9 @@ async function guardApiWrite(
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isApi = pathname.startsWith('/api/');
 
-  if (pathname.startsWith('/api/') && isCrossSiteWrite(request.method, request.headers)) {
+  if (isApi && isCrossSiteWrite(request.method, request.headers)) {
     return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
   }
 
@@ -200,7 +223,7 @@ export async function proxy(request: NextRequest) {
 
     const response = refused
       ? NextResponse.redirect(new URL(homeFor(session.claims), request.url))
-      : NextResponse.next();
+      : pageResponse(request);
 
     if (session.state === 'updated') {
       response.cookies.set(
@@ -212,19 +235,17 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  return NextResponse.next();
+  // Any other page (login, 404…) still gets the nonce policy.
+  return isApi ? NextResponse.next() : pageResponse(request);
 }
 
+/**
+ * Every request except build assets and public files, so every page gets the
+ * nonce policy. Those files need none: CSP only governs documents and
+ * workers (sw.js and offline.html get a static policy in next.config.ts).
+ */
 export const config = {
   matcher: [
-    '/',
-    '/login',
-    '/home/:path*',
-    '/registros/:path*',
-    '/history/:path*',
-    '/users/:path*',
-    '/arquivo/:path*',
-    '/profile/:path*',
-    '/api/v1/:path*',
+    '/((?!_next/static|_next/image|favicon\\.ico|apple-icon\\.png|sw\\.js|offline\\.html|icons/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif|txt|xml|woff2?)$).*)',
   ],
 };

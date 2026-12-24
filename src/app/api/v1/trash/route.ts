@@ -34,6 +34,15 @@ function toPublic(item: TrashItem) {
   };
 }
 
+/** Best effort: a stale entry left behind is refused again as a duplicate. */
+async function dropFromTrash(id: string): Promise<void> {
+  try {
+    await removeFromTrash(id);
+  } catch (error) {
+    console.error('[api/v1/trash] could not remove the entry from the trash', error);
+  }
+}
+
 /** GET /api/v1/trash → { enabled, retentionDays, items } — admin only. */
 export async function GET() {
   const guard = await requireAdmin();
@@ -66,6 +75,9 @@ export async function GET() {
  * The data came from the sheet itself, so the document is not re-validated:
  * a record with an invalid CPF comes back as it was, and the list still
  * flags it. Only a value that would turn into a formula is refused.
+ *
+ * A record already back in the sheet (restored by "Desfazer" or typed again)
+ * answers 409 and leaves the trash, so it is not offered again.
  *
  * The delivery date is not carried over: a delivered record comes back
  * delivered, with the date the sheet stamps now.
@@ -101,20 +113,15 @@ export async function POST(request: Request) {
 
     const { record, change } = await appendRecord(input);
     recordHistory(toHistoryEntries(guard, 'Inclusão', [change]));
-
-    try {
-      await removeFromTrash(id);
-    } catch (error) {
-      // Restored anyway; a second restore would be refused as a duplicate.
-      console.error('[api/v1/trash] restored, but could not remove it from the trash', error);
-    }
+    await dropFromTrash(id);
 
     return Response.json(record, { status: 201 });
   } catch (error) {
     if (error instanceof DuplicateRecordError) {
+      await dropFromTrash(id);
       return Response.json(
         {
-          message: `Este registro já voltou para a planilha (linha ${error.row}).`,
+          message: `Este registro já está na planilha (linha ${error.row}). Ele saiu da lixeira.`,
           code: 'duplicate',
         },
         { status: 409 }

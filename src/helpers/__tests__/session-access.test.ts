@@ -5,10 +5,12 @@ import type { SessionClaims } from '@/helpers/jwt';
 const mocks = vi.hoisted(() => ({
   fetchUserAccess: vi.fn(),
   signSessionToken: vi.fn(),
+  isSessionRevoked: vi.fn(),
 }));
 
 vi.mock('@/helpers/user-access', () => ({ fetchUserAccess: mocks.fetchUserAccess }));
 vi.mock('@/helpers/jwt', () => ({ signSessionToken: mocks.signSessionToken }));
+vi.mock('@/helpers/session-revocation', () => ({ isSessionRevoked: mocks.isSessionRevoked }));
 
 import { reconcileSession } from '@/helpers/session-access';
 
@@ -27,6 +29,8 @@ describe('reconcileSession', () => {
   beforeEach(() => {
     mocks.fetchUserAccess.mockReset();
     mocks.signSessionToken.mockReset();
+    mocks.isSessionRevoked.mockReset();
+    mocks.isSessionRevoked.mockResolvedValue(false);
   });
 
   it('is unverified, keeping the signed claims, when the sheet gives no answer', async () => {
@@ -36,6 +40,20 @@ describe('reconcileSession', () => {
 
     expect(session).toEqual({ state: 'unverified', claims });
     expect(mocks.signSessionToken).not.toHaveBeenCalled();
+  });
+
+  it('is unverified when the revocation list cannot be checked', async () => {
+    mocks.fetchUserAccess.mockResolvedValue({ active: true, isAdmin: true, role: 'admin' });
+    mocks.isSessionRevoked.mockResolvedValue('unknown');
+
+    expect(await reconcileSession(claims)).toEqual({ state: 'unverified', claims });
+  });
+
+  it('revokes a signed-out session, even while the sheet is unreadable', async () => {
+    mocks.fetchUserAccess.mockResolvedValue('unknown');
+    mocks.isSessionRevoked.mockResolvedValue(true);
+
+    expect(await reconcileSession(claims)).toEqual({ state: 'revoked' });
   });
 
   it('revokes a user marked inactive', async () => {

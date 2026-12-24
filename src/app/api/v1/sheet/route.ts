@@ -1,3 +1,5 @@
+import { after } from 'next/server';
+
 import { requireAdmin, requireOperator } from '@/helpers/auth.server';
 import { scheduleDailyBackup } from '@/repositories/archive.repository';
 import { isRowTarget, writeErrorResponse } from '@/helpers/sheet-api';
@@ -11,7 +13,7 @@ import {
 } from '@/repositories/google.repository';
 import { recordHistory, toHistoryEntries } from '@/repositories/history.repository';
 import { readSheetCached } from '@/repositories/sheet-cache';
-import { moveToTrash, trashAvailable } from '@/repositories/trash.firestore';
+import { moveToTrash, removeTrashByRowKey, trashAvailable } from '@/repositories/trash.firestore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,6 +84,9 @@ export async function PATCH(request: Request) {
  *
  * Validated with the same rules as the form (helpers/new-record). A record
  * with the same CPF/CNPJ and CIB already in the sheet is refused with 409.
+ *
+ * This is also how "Desfazer" brings a deleted record back, so any copy of it
+ * in the trash is removed after answering.
  */
 export async function POST(request: Request) {
   const guard = await requireAdmin();
@@ -101,6 +106,17 @@ export async function POST(request: Request) {
   try {
     const { record, change } = await appendRecord(input);
     recordHistory(toHistoryEntries(guard, 'Inclusão', [change]));
+
+    if (trashAvailable()) {
+      after(async () => {
+        try {
+          await removeTrashByRowKey(record.rowKey);
+        } catch (error) {
+          console.warn('[api/v1/sheet] POST: could not clear the trash for this record', error);
+        }
+      });
+    }
+
     return Response.json(record, { status: 201 });
   } catch (error) {
     if (error instanceof DuplicateRecordError) {

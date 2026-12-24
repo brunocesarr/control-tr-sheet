@@ -1,22 +1,39 @@
 'use client';
 
 import * as m from 'motion/react-m';
+import { useContext } from 'react';
 import { MdCheck, MdContentCopy, MdLogout, MdTimer, MdVerifiedUser } from 'react-icons/md';
 
 import Avatar from '@/components/ui/Avatar';
-import type { AppUser } from '@/contexts/useAuthContext';
+import { AuthContext, type AppUser } from '@/contexts/useAuthContext';
 import { fadeInUp, springSnappy } from '@/configs/motion';
+import { SESSION_ROLE_LABELS, type SessionRole } from '@/helpers/roles';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 
 interface ProfileSummaryProps {
   user: AppUser;
+  /** Fallback only: the role comes from AuthContext. */
   isAdmin: boolean;
   onLogout: () => void;
 }
 
+const ROLE_BADGE: Record<SessionRole, string> = {
+  admin: 'bg-emerald-100 text-emerald-700',
+  operator: 'bg-teal-100 text-teal-700',
+  user: 'bg-slate-100 text-slate-700',
+};
+
+const PANEL_ACCESS: Record<SessionRole, string> = {
+  admin: 'Liberado',
+  operator: 'Marcar entregas',
+  user: 'Sem acesso',
+};
+
 /** "This is you": identity, role, how the session behaves, and sign-out. */
 export default function ProfileSummary({ user, isAdmin, onLogout }: ProfileSummaryProps) {
   const { copy, copiedKey } = useCopyToClipboard();
+  const { role: contextRole } = useContext(AuthContext);
+  const role: SessionRole = contextRole ?? (isAdmin ? 'admin' : 'user');
 
   return (
     <m.section
@@ -67,18 +84,16 @@ export default function ProfileSummary({ user, isAdmin, onLogout }: ProfileSumma
         </div>
 
         <span
-          className={`mt-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
-            isAdmin ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700'
-          }`}>
+          className={`mt-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${ROLE_BADGE[role]}`}>
           <MdVerifiedUser aria-hidden />
-          {isAdmin ? 'Administrador' : 'Usuário'}
+          {SESSION_ROLE_LABELS[role]}
         </span>
       </div>
 
       <dl className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
         <div className="flex items-center justify-between gap-3 px-5 py-3">
           <dt className="text-slate-500">Painel e registros</dt>
-          <dd className="font-medium text-slate-900">{isAdmin ? 'Liberado' : 'Sem acesso'}</dd>
+          <dd className="font-medium text-slate-900">{PANEL_ACCESS[role]}</dd>
         </div>
         <div className="flex items-start gap-3 px-5 py-3">
           <MdTimer aria-hidden className="mt-0.5 shrink-0 text-base text-slate-400" />
